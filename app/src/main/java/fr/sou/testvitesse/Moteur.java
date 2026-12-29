@@ -123,7 +123,7 @@ final class Moteur {
     /** Vrai si le journal prouve que des couches sont parties sur la puce graphique. */
     boolean gpuUtilise() {
         Matcher m = Pattern.compile("offloaded (\\d+)/\\d+ layers").matcher(journal());
-        return m.find() && !m.group(1).equals("0");
+        return journal().contains("Vulkan0") && m.find() && !m.group(1).equals("0");
     }
 
     String journal() { synchronized (journal) { return journal.toString(); } }
