@@ -276,10 +276,13 @@ public class MainActivity extends Activity {
             s.append(String.format(Locale.FRANCE, "RAM max du moteur : %.1f Go\nBatterie : %.1f → %.1f °C\n",
                 moteur.ramMaxGo(), t0, temperature()));
             String res = s + "\nTexte : " + a.texte + (im == null ? "" : "\n\nImage (" + nImg + ") : " + im.texte);
+            if (g && !moteur.gpuUtilise()) res += "\n\n--- Diagnostic puce graphique ---\n" + moteur.journalGpu()
+                + Moteur.diagnostic(getApplicationInfo().nativeLibraryDir, getCacheDir());
             garder(res);
             enCours = null;
             prefs.edit().putString("dernier:" + m.nom, String.format(Locale.FRANCE, "%.1f tokens/s, %s", a.motsSec, puce)).apply();
-            dire(res);
+            final String fin = res;
+            dire(fin);
         });
     }
 

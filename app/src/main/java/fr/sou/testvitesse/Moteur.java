@@ -126,6 +126,42 @@ final class Moteur {
         return journal().contains("Vulkan0") && m.find() && !m.group(1).equals("0");
     }
 
+    /** Demande au moteur quelles puces il voit, et garde ses messages. */
+    static String diagnostic(String dossierLibs, File tmp) {
+        StringBuilder s = new StringBuilder();
+        try {
+            ProcessBuilder b = new ProcessBuilder(dossierLibs + "/libllama_server.so", "--list-devices")
+                .redirectErrorStream(true).directory(tmp);
+            b.environment().put("LD_LIBRARY_PATH", dossierLibs + ":/vendor/lib64");
+            b.environment().put("TMPDIR", tmp.getPath());
+            b.environment().put("HOME", tmp.getPath());
+            Process q = b.start();
+            new Thread(() -> {
+                try { if (!q.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) q.destroyForcibly(); }
+                catch (InterruptedException fin) { q.destroyForcibly(); }
+            }).start();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(q.getInputStream()))) {
+                String l;
+                while ((l = r.readLine()) != null && s.length() < 3000) s.append(l).append('\n');
+            }
+            s.append("code ").append(q.waitFor());
+        } catch (Exception e) { s.append(e); }
+        try { System.load(dossierLibs + "/libggml-vulkan.so"); s.append("\nmodule Vulkan : se charge"); }
+        catch (Throwable t) { s.append("\nmodule Vulkan : ").append(t.getMessage()); }
+        return s.toString();
+    }
+
+    /** Lignes du journal qui parlent de la puce graphique. */
+    String journalGpu() {
+        StringBuilder s = new StringBuilder();
+        for (String l : journal().split("\n")) {
+            String m = l.toLowerCase(java.util.Locale.ROOT);
+            if (s.length() < 2500 && (m.contains("vulkan") || m.contains("gpu") || m.contains("offload") || m.contains("backend") || m.contains("adreno")))
+                s.append(l).append('\n');
+        }
+        return s.toString();
+    }
+
     String journal() { synchronized (journal) { return journal.toString(); } }
     boolean actif() { Process q = p; return q != null && q.isAlive(); }
     void arreter() { Process q = p; p = null; if (q != null) q.destroyForcibly(); }
