@@ -82,6 +82,7 @@ public class HubActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().setDecorFitsSystemWindows(false);
         prefs = getSharedPreferences("hub", MODE_PRIVATE);
         anciens = getSharedPreferences("tests", MODE_PRIVATE);
         dm = getSystemService(DownloadManager.class);
