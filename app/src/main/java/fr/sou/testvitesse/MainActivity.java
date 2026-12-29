@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
         dossier = getExternalFilesDir("modeles");
         voix = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) voix.setLanguage(Locale.FRANCE); });
         construire();
+        relancerBloques();
         boucle.run();
     }
 
@@ -130,7 +131,7 @@ public class MainActivity extends Activity {
         bouton(l3, "Stop", v -> { voix.stop(); charge = null; moteur.arreter(); });
         r.addView(l1); r.addView(l2); r.addView(l3);
 
-        sortie = texte("Choisis un modèle, télécharge-le en Wi-Fi, puis Tester.\nAppui long sur un modèle : le supprimer.", 14, ENCRE);
+        sortie = texte("Choisis un modèle, puis Tester : il se télécharge en 5G ou Wi-Fi.\nAppui long sur un modèle : le supprimer.", 14, ENCRE);
         sortie.setTextIsSelectable(true);
         ScrollView sv = new ScrollView(this);
         sv.addView(sortie);
@@ -162,7 +163,7 @@ public class MainActivity extends Activity {
     private String statut(Modele m) {
         String r = prefs.getString("dernier:" + m.nom, "");
         if (pret(m)) return r.isEmpty() ? "Prêt, pas encore testé" : r;
-        long fait = 0; boolean enCours = false, rate = false;
+        long fait = 0; boolean enCours = false, rate = false, attend = false;
         for (String f : new String[]{m.fichier, m.yeux}) {
             long id = prefs.getLong(cleDl(m, f), -1);
             if (id < 0) continue;
@@ -172,11 +173,12 @@ public class MainActivity extends Activity {
                 fait += Math.max(0, c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)));
                 if (s == DownloadManager.STATUS_SUCCESSFUL) prefs.edit().putBoolean("ok:" + m.local(f), true).apply();
                 else if (s == DownloadManager.STATUS_FAILED) rate = true;
-                else enCours = true;
+                else { enCours = true; attend |= s == DownloadManager.STATUS_PAUSED; }
             }
         }
         if (rate) return "Téléchargement raté : appuie sur Tester pour recommencer";
-        if (enCours) return String.format(Locale.FRANCE, "Téléchargement %.2f / %.2f Go", fait / 1e9, m.go);
+        if (enCours) return String.format(Locale.FRANCE, "Téléchargement %.2f / %.2f Go%s", fait / 1e9, m.go,
+            attend ? " (attend le réseau)" : "");
         return String.format(Locale.FRANCE, "À télécharger : %.2f Go", m.go);
     }
 
@@ -187,13 +189,24 @@ public class MainActivity extends Activity {
         SharedPreferences.Editor e = prefs.edit();
         for (String f : new String[]{m.fichier, m.yeux}) {
             DownloadManager.Request q = new DownloadManager.Request(Uri.parse(m.url(f)))
-                .setTitle(m.nom).setAllowedOverMetered(false)
+                .setTitle(m.nom).setAllowedOverMetered(true)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setDestinationUri(Uri.fromFile(new File(dossier, m.local(f))));
             e.putLong(cleDl(m, f), dm.enqueue(q));
         }
         e.apply();
-        dire("Téléchargement lancé, en Wi-Fi seulement. Tu peux quitter l'appli.");
+        dire("Téléchargement lancé, en 5G ou Wi-Fi. Tu peux quitter l'appli.");
+    }
+
+    /** Une seule fois : les téléchargements lancés par la version 0.1 attendaient le Wi-Fi, on les relance. */
+    private void relancerBloques() {
+        if (prefs.getBoolean("5g", false)) return;
+        prefs.edit().putBoolean("5g", true).apply();
+        for (Modele m : Modele.LISTE) {
+            boolean demande = prefs.contains(cleDl(m, m.fichier));
+            statut(m);   // note les fichiers déjà terminés
+            if (demande && !pret(m)) { effacer(m); telecharger(m); }
+        }
     }
 
     private void effacer(Modele m) {
