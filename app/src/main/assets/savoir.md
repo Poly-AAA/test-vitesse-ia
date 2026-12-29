@@ -25,6 +25,7 @@ Poco F8 Pro : Snapdragon 8 Elite, processeur Oryon, puce graphique Adreno 830, p
 - Qualcomm AI Hub Workbench essaie un modèle à distance sur de vrais Snapdragon. Il faut un compte et une clé, et il prend PyTorch, ONNX ou TFLite, pas GGUF. Pas encore branché ici.
 - GenieX, le moteur libre de Qualcomm, fait tourner les GGUF sur la puce IA, la puce graphique ou le processeur du Snapdragon 8 Elite, sous Android. Piste numéro un pour aller plus vite. Pas encore branché ici.
 - Google Colab : utile pour convertir un modèle en Q4_0. Inutile pour mesurer la vitesse, ce n'est pas la même puce.
-- Ça s'appelle l'optimisation pour l'appareil, ou autotuning. L'appli le fait avec « accorde-toi à mon téléphone » : elle essaie 2, 4, 6 et 8 cœurs, puis la puce graphique, puis « à deux » (le petit cerveau devine les mots, le gros valide), et garde le plus rapide.
+- Ça s'appelle l'optimisation pour l'appareil, ou autotuning. L'appli le fait avec « accorde-toi à mon téléphone » : elle essaie 2, 4, 6 et 8 cœurs, puis la puce graphique, et garde le plus rapide.
 - Méthode : une seule chose changée à la fois, même question, téléphone froid et débranché, trois essais, noter vitesse, mémoire et chauffe. Garder le plus rapide qui répond aussi bien.
+- Décodage spéculatif (un petit modèle devine, le gros valide) : essayé avec Bonsai 2B et 9B sur ce moteur, le moteur l'ignore, aucun gain.
 - Pour ne pas recharger sans arrêt : grouper le travail par IA (toutes les images d'abord, puis tout le son).

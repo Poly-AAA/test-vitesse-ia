@@ -62,6 +62,20 @@ PH=[('Salut, ça va ?','cerveau'),("Qu'est-ce que j'ai à faire aujourd'hui ?",'
 NV=[('T\'en penses quoi de la couleur orange sur du métal ?','cerveau'),('Il me reste quoi à faire ce soir ?','cerveau'),('Pourquoi le carbone c\'est si solide ?','cerveau'),('Merci, c\'est bon','cerveau'),('Faut que j\'aille chercher le colis demain','tache'),('Mets poncer le capot dans ma liste','tache'),('Fais-moi penser à recharger la batterie ce soir à 20 heures','tache'),
  ('Ça se dit comment scie sauteuse en anglais ?','traduire'),('Je voudrais ce texte en espagnol : la livraison arrive lundi','traduire'),('Un programme Arduino qui lit un capteur de température','coder'),('Corrige ce code, il affiche rien : print(x','coder'),('Comment je pourrais faire une table de mixage pas chère avec de la récup ?','reflechir'),('Est-ce que c\'est rentable de vendre des lampes imprimées à 40 euros ?','reflechir'),
  ('Garde ça : une radio en forme de galet','idee'),('Nouvelle idée, un banc qui fait enceinte','idee'),('Le texte est trop petit, agrandis-le','modifier'),('Coupe les vibrations','modifier'),('Je veux un bouton pour ouvrir mon planning','modifier'),('Optimise-toi pour ma puce Snapdragon','accorder'),('Trouve le réglage le plus rapide pour mon Poco','accorder')]
+def extraire(t):
+    t=t.replace('’',"'")
+    for k,l in C['langues'].items():
+        m=re.search(r"\s*(,\s*)?\b(en|vers l'|vers le|dans la langue)\s*"+k+r"\b",t,re.I)
+        if m:
+            x=(t[:m.start()]+' '+t[m.end():]).strip();x=re.sub(C['trad'],'',x,count=1,flags=re.I);x=re.sub(r'^[\s:,«"]+|[\s»"]+$','',x)
+            if re.search('comment|on dit|se dit',t.lower()):x=re.sub(r'\s*\?+$','',x)
+            return l,x
+def traduire():
+    for t,l,x in[('Comment on dit merci beaucoup en japonais ?','Japanese','merci beaucoup'),('Ça se dit comment scie sauteuse en anglais ?','English','scie sauteuse'),('Traduis en anglais : je cherche un transformateur de 18 volts','English','je cherche un transformateur de 18 volts'),('Je voudrais ce texte en espagnol : la livraison arrive lundi','Spanish','la livraison arrive lundi'),('Traduis-moi « où est la gare ? » en italien','Italian','où est la gare ?')]:ok('demande lue',extraire(t)==(l,x),extraire(t))
+    c=next(r for r in RO if r['id']=='traduire')['conseils'][0];ch,_=fichiers(c['repo']);s=Serveur(prendre(c['repo'],ch[0]))
+    for t,m in[('Comment on dit merci beaucoup en japonais ?','ありがと'),('Traduis en anglais : je cherche un transformateur de 18 volts','transformer')]:
+        l,x=extraire(t);r=s.dis([{'role':'user','content':C['traduction'].replace('{langue}',l).replace('{texte}',x)}],300,.3);ok('traduction',m in r.lower(),r)
+    s.fin()
 def cerveau():
     c=RO[0]['conseils'][0];s=Serveur(prendre(c['repo'],c['fichier']),prendre(c['repo'],c['yeux']))
     mb='\n'.join(f"- {r['id']} : {r['quand']}" for r in RO if 'quand' in r);ids=[r['id'] for r in RO if 'quand' in r]+['tache','idee','modifier','accorder']
@@ -74,8 +88,6 @@ def cerveau():
         ok(f'aiguillage, phrases {titre} : {b}/{len(L)}',b>=len(L)*mini)
     for t,j,h,m in[("Rappelle-moi d'acheter le transfo demain à 10 heures",1,10,'transfo'),('Ajoute appeler le fournisseur à ma liste',0,-1,'fournisseur'),('Fais-moi penser à recharger la batterie ce soir à 20 heures',0,20,'batterie')]:
         x=s.remplir(C['tache'],'Message : '+t,sch(titre=T,jour=NB,heure=NB),80);ok('tâche',x['jour']==j and x['heure']==h and m in x['titre'].lower(),x)
-    for t,l,m in[('Comment on dit merci beaucoup en japonais ?','apan','merci'),('Ça se dit comment scie sauteuse en anglais ?','ngl','scie')]:
-        x=s.remplir(C['traduire'],'Message : '+t,sch(langue=T,texte=T),200);ok('demande de traduction',l in x['langue'] and m in x['texte'].lower(),x)
     x=s.remplir(C['idee'].replace('{cats}','Lampes, Audio, Meubles'),'Idée : une lampe faite avec un vieux casque de moto',sch(nom=T,categorie=T,description=T),200);ok('idée rangée','ampe' in x['categorie'],x)
     r=s.dis([{'role':'system','content':C['cerveau']+'\n'+C['caractere'].replace('{h}','60').replace('{f}','90')+'\n\nCe que tu sais de lui :\nTâches : Câbler la carte (aujourd\'hui, 14 h) ; Acheter le transfo (demain)'},{'role':'user','content':"Qu'est-ce que j'ai à faire aujourd'hui ?"}],200,.6);ok('sait lire les tâches, dit tu','carte' in r.lower() and 'vous' not in r.lower(),r);print('     vitesse serveur',s.tm and s.tm.get('predicted_per_second'))
     s.fin()
@@ -94,11 +106,6 @@ def modifier():
         b+=v;print('    ','=' if v else 'X',t,json.dumps([a,x],ensure_ascii=False)[:330])
     ok(f'modifier : {b}/{len(L)}',b>=len(L)*.75)
     x=s.remplir(C['mod_autre'],'Demande : fais tourner la boule quand il est midi',sch(js=T),900)['js'];open('/tmp/j.js','w').write('new Function("Appli",'+json.dumps(x)+')');ok('code libre valide',subprocess.run(['node','/tmp/j.js'],capture_output=True).returncode==0,x[:300]);s.fin()
-def devin():
-    g=next(r for r in RO if r['id']=='reflechir')['conseils'][0];c=RO[0]['conseils'][0];m=prendre(g['repo'],g['fichier']);q=[{'role':'user','content':'Explique en français comment marche une enceinte.'}];v=[]
-    for x in[[],['-md',prendre(c['repo'],c['fichier']),'-devd','none','-ngld','0','--spec-draft-n-max','6']]:
-        s=Serveur(m,plus=x);t=s.dis(q,72,0);v.append(s.tm['predicted_per_second']);print('    ',v[-1],s.tm.get('draft_n'),s.tm.get('draft_n_accepted'),t[:120]);s.fin()
-    ok('à deux : le moteur accepte',True,f'{v} (vitesse du serveur, pas du téléphone)')
 def voir():
     c=next(r for r in RO if r['id']=='voir')['conseils'][0];ch,y=fichiers(c['repo']);s=Serveur(prendre(c['repo'],ch[0]),prendre(c['repo'],y[0]))
     from PIL import Image,ImageDraw
@@ -111,7 +118,7 @@ def ecoute():
     subprocess.run([sys.executable,'-m','piper','-m',v,'-c',j,'-f','/tmp/a.wav'],input="Rappelle-moi d'acheter le transformateur demain à dix heures.",text=True,check=True);subprocess.run('ffmpeg -loglevel error -y -i /tmp/a.wav -ar 16000 -ac 1 /tmp/b.wav',shell=True,check=True);t=time.time()
     r=subprocess.run([os.environ['TRANSCRIBE'],'-m',m,'-l','fr','--timestamps','none','--threads','4','--backend','cpu','-q','-o','/tmp/e.txt','/tmp/b.wav'],capture_output=True,text=True)
     x=open('/tmp/e.txt').read().strip() if os.path.exists('/tmp/e.txt') else r.stderr[-500:];ok('écoute en français','demain' in x.lower() and 'transform' in x.lower(),f'{x} ({time.time()-t:.1f}s)')
-for n in sys.argv[1:] or['catalogue','ecoute','cerveau','voir','modifier','devin']:
+for n in sys.argv[1:] or['catalogue','ecoute','cerveau','traduire','voir','modifier']:
     print('==',n)
     try:globals()[n]()
     except SystemExit as e:ok(n,False,str(e))

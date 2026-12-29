@@ -459,6 +459,22 @@ public class HubActivity extends Activity {
         return "";
     }
 
+    /** « Comment on dit X en Y » : la langue et le texte se lisent sans IA. Null si ce n'est pas clair. */
+    private JSONObject aTraduire(String t) throws JSONException {
+        JSONObject l = consignes.getJSONObject("langues");
+        t = t.replace('’', '\'');
+        for (java.util.Iterator<String> i = l.keys(); i.hasNext(); ) {
+            String k = i.next();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)\\s*(,\\s*)?\\b(en|vers l'|vers le|dans la langue)\\s*" + k + "\\b").matcher(t);
+            if (!m.find()) continue;
+            String x = (t.substring(0, m.start()) + " " + t.substring(m.end())).trim();
+            x = java.util.regex.Pattern.compile("(?iu)" + consignes.getString("trad")).matcher(x).replaceFirst("").replaceAll("^[\\s:,«\"]+|[\\s»\"]+$", "");
+            if (t.toLowerCase(Locale.FRANCE).matches("(?s).*(comment|on dit|se dit).*")) x = x.replaceAll("\\s*\\?+$", "");
+            return x.isEmpty() ? null : j("langue", l.getString(k), "texte", x);
+        }
+        return null;
+    }
+
     private String aiguiller(Moteur m, String t) throws Exception {
         StringBuilder s = new StringBuilder(); JSONArray ids = new JSONArray();
         for (int i = 0; i < roles.length(); i++) {
@@ -519,7 +535,8 @@ public class HubActivity extends Activity {
         }
         Moteur m;
         if (r.getString("id").equals("traduire")) {
-            JSONObject a = pret(c) ? remplir(charger(c), consignes.getString("traduire"), "Message : " + t, schema("langue", TXT, "texte", TXT), 600) : j("langue", "English", "texte", t);
+            JSONObject a = aTraduire(t);
+            if (a == null) a = pret(c) ? remplir(charger(c), consignes.getString("traduire"), "Message : " + t, schema("langue", TXT, "texte", TXT), 600) : j("langue", "English", "texte", t);
             m = charger(r);
             JSONArray l = new JSONArray().put(j("role", "user", "content", consignes.getString("traduction").replace("{langue}", a.optString("langue")).replace("{texte}", a.optString("texte"))));
             parole(m, l, r, t, 900, 0.3);
@@ -654,7 +671,6 @@ public class HubActivity extends Activity {
             File f = new File(dossier, local(m.getString("repo"), m.getString("fichier"))), fy = y.isEmpty() ? null : new File(dossier, local(m.getString("repo"), y));
             double top = 0; Object[] choix = null;
             List<Object[]> ici = new ArrayList<>(essais);
-            if (f.length() > 1.8e9 && pret(role("cerveau"))) ici.add(new Object[]{null, 6, true});
             bilan.append("\n").append(m.optString("nom")).append('\n');
             for (Object[] e : ici) {
                 boolean devin = e.length > 2;

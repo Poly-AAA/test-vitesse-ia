@@ -14,7 +14,7 @@
    "libre"
   ],
   [
-   "^(accorde|règle|optimise|teste).{0,40}(téléphone|puce|poco|snapdragon|vitesse)|accorde[- ]toi",
+   "^(accorde|règle|optimise|teste).{0,40}(téléphone|puce|poco|snapdragon|vitesse)|accorde[- ]toi|réglage le plus rapide",
    "accorder"
   ],
   [
@@ -22,11 +22,11 @@
    "traduire"
   ],
   [
-   "^(note|garde|enregistre|ajoute|sauvegarde) (moi )?(cette |une |mon |l')?idée|^(j'ai|tiens|voilà|nouvelle|autre) ?(une |cette |une nouvelle )?idée\\b|^idée ?[:,]",
+   "^(note|garde|enregistre|ajoute|sauvegarde) (moi )?(cette |une |mon |l')?idée|^(j'ai|tiens|voilà|nouvelle|autre) ?(une |cette |une nouvelle )?idée\\b|^idée ?[:,]|^garde ça\\b",
    "idee"
   ],
   [
-   "^(mets|met|change|agrandis|réduis|baisse|monte|augmente|diminue|coupe|enlève|cache|affiche|rends|passe|ajoute|remets).{0,45}\\b(fond|écran|appli|application|menu|bouton|boutons|boule|sons|vibrations|glitch|police|couleur|couleurs|images dans|idées plus|fils|lignes d'écran|ton humour|ta franchise|ta voix)\\b",
+   "^(mets|met|change|agrandis|réduis|baisse|monte|augmente|diminue|coupe|enlève|cache|affiche|rends|passe|ajoute|remets).{0,45}\\b(fond|écran|appli|application|menu|bouton|boutons|boule|sons|vibrations|glitch|police|couleur|couleurs|images dans|idées plus|fils|lignes d'écran|ton humour|ta franchise|ta voix)\\b|\\b(agrandis|réduis|grossis|rétrécis)[- ]l[ea]s?\\b",
    "modifier"
   ],
   [
@@ -41,5 +41,30 @@
  "mod_reglage": "Choisis le réglage à changer et sa nouvelle valeur.\ntaille : taille des images d'idées. fil : épaisseur des fils. glitch : parasites. sombre : noirceur du fond. humour. franchise. Ces réglages vont de 0 à 100 ; pour « plus », ajoute environ 25, pour « moins », enlève environ 25.\nson, vibre (vibrations), tele (lignes d'écran), parle (voix) : 0 pour couper, 1 pour remettre.\nValeurs actuelles : {S}",
  "mod_style": "Choisis l'élément et écris seulement les propriétés CSS à changer, sans sélecteur ni accolades. Exemple : font-size: 20px; color: #7fb0f5\nmenu : menu du bas. haut : barre du haut. notification : ligne sous la barre du haut. boule : boule pour parler. fiche : fiche d'une idée. titres : titres des pages. texte : tout le texte. boutons : tous les boutons. verre : panneaux en verre.",
  "mod_bouton": "Décris le bouton. texte : ce qui est écrit dessus, court. action : page (ouvre une page), tache (ajoute une tâche fixe), demander (pose une question fixe à l'IA). page : la page à ouvrir, ou aucune. valeur : la tâche ou la question, sinon vide.\nPages : projets, faire (les tâches), planifier (l'agenda), perso, ia, discussion (parler, écrire), reglages.\nExemple : « un bouton pour mon planning » donne texte « Planning », action page, page planifier.",
- "mod_autre": "Écris un court programme JavaScript pour une appli web déjà ouverte. Fonctions prêtes : Appli.bouton(texte, fonction), Appli.dire(texte), Appli.tache(texte), Appli.page(nom), Appli.demander(texte), Appli.couleur(categorie, teinte 0 à 360), Appli.reglage(nom, valeur). La boule pour parler est document.getElementById('orbe'), le menu du bas document.getElementById('menu'). Pas d'internet, pas de bibliothèque. Seulement le code."
+ "mod_autre": "Écris un court programme JavaScript pour une appli web déjà ouverte. Fonctions prêtes : Appli.bouton(texte, fonction), Appli.dire(texte), Appli.tache(texte), Appli.page(nom), Appli.demander(texte), Appli.couleur(categorie, teinte 0 à 360), Appli.reglage(nom, valeur). La boule pour parler est document.getElementById('orbe'), le menu du bas document.getElementById('menu'). Pas d'internet, pas de bibliothèque. Seulement le code.",
+ "langues": {
+  "anglais": "English",
+  "espagnol": "Spanish",
+  "japonais": "Japanese",
+  "italien": "Italian",
+  "allemand": "German",
+  "chinois": "Chinese",
+  "arabe": "Arabic",
+  "portugais": "Portuguese",
+  "coréen": "Korean",
+  "russe": "Russian",
+  "français": "French",
+  "néerlandais": "Dutch",
+  "polonais": "Polish",
+  "turc": "Turkish",
+  "ukrainien": "Ukrainian",
+  "roumain": "Romanian",
+  "grec": "Greek",
+  "hindi": "Hindi",
+  "vietnamien": "Vietnamese",
+  "thaï": "Thai",
+  "suédois": "Swedish",
+  "latin": "Latin"
+ },
+ "trad": "^\\s*(s'il te plaît,? )?(comment (on dit|dit-on|dire|tu dis|ça se dit)|ça se dit comment|c'est quoi|traduis(-moi| moi)?|traduire|traduction( de)?|je (voudrais|veux|voudrai)|tu peux (me )?(traduire|dire)|dis(-moi| moi)?|écris(-moi)?)?\\s*((ce|le|cette|la) (texte|phrase|mot|message)|ça)?\\s*[:,]?\\s*"
 }
