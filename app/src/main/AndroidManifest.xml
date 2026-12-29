@@ -7,7 +7,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
     <application android:label="Mon IA" android:theme="@style/T"
-        android:extractNativeLibs="true" android:largeHeap="true" android:allowBackup="false"
+        android:extractNativeLibs="true" android:largeHeap="true" android:enableOnBackInvokedCallback="true" android:allowBackup="false"
         android:networkSecurityConfig="@xml/net">
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <activity android:name=".HubActivity" android:exported="true" android:theme="@style/Hub" android:launchMode="singleTask"

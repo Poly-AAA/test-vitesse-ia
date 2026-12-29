@@ -3,7 +3,7 @@ import asyncio,json,os,sys
 from playwright.async_api import async_playwright
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));A=R+'/app/src/main/assets/';S=sys.argv[1] if len(sys.argv)>1 else '/tmp/ec';os.makedirs(S,exist_ok=True)
 CSP="default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'"
-FAUX="""window.L=[];window.R=%s.map(r=>({...r,modele:r.conseils?{...r.conseils[0]}:undefined,s:{etat:/chat|voix/.test(r.moteur)?(/cerveau|reflechir|coder/.test(r.id)?'pret':'absent'):r.moteur,go:1.2}}));
+FAUX="""window.FAUX=1;window.L=[];window.R=%s.map(r=>({...r,modele:r.conseils?{...r.conseils[0]}:undefined,s:{etat:/chat|voix/.test(r.moteur)?(/cerveau|reflechir|coder/.test(r.id)?'pret':'absent'):r.moteur,go:1.2}}));
 const E=o=>setTimeout(()=>window.__pont(o),5);window.IDEES=window.IDEES||[];
 window.Pont={dire(s){const o=JSON.parse(s);if(o.a!=='vibre')L.push(o);const et=()=>E({e:'etat',roles:R,libre:120,temp:31});
  if(o.a==='pret'){E({e:'idees',l:IDEES});et()}if(o.a==='etat')et();

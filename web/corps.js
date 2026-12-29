@@ -196,7 +196,7 @@ tireur($('menu'),false);tireur($('volet'),true);addEventListener('pointerdown',e
 
 /* ---- écrans ---- */
 function etatE(e){etat=e;B.dataset.e=e;B.classList.toggle('sansboule',e==='page'&&pageK==='reglages');$('page').hidden=e!=='page';$('maison').hidden=e!=='maison';$('atelier').hidden=e!=='atelier';B.dataset.p0=e==='page'?pageK:'';$('saisie').hidden=pageK!=='discussion'||e!=='page';if(et==='ecoute')arrete();fondE();if(N.length)placer();document.querySelectorAll('#menu button').forEach(b=>b.setAttribute('aria-pressed',e==='page'&&b.dataset.p===pageK));placeO()}
-const fondE=()=>{$('fond').style.opacity=etat==='maison'?0:Math.min(.94,S.sombre/100*.9+(etat==='page'?.26:0))};
+let fD=-1;const fondE=()=>{const v=etat==='maison'?0:Math.min(.94,S.sombre/100*.9+(etat==='page'?.26:0));if(v===fD)return;fD=v;if(window.Pont&&!window.FAUX){$('fond').style.opacity=0;pont({a:'fond',v})}else $('fond').style.opacity=v};
 let pageK='';const co=$('corps'),met=(...e)=>co.append(...e);
 function idees(){pageK='';if(etat==='maison')grandir(false);etatE('idees')}
 $('px').onclick=()=>{SON.prend();if(retour){const r=retour;retour=null;r()}else idees()};let retour=null;

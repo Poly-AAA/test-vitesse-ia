@@ -63,6 +63,7 @@ public class HubActivity extends Activity {
     private final Ecoute ecoute = new Ecoute();
     private String chargeC, chargeE;
     private WebView web;
+    private FrameLayout cadre;
     private SharedPreferences prefs, anciens;
     private DownloadManager dm;
     private File dossier, fRoles;
@@ -163,7 +164,7 @@ public class HubActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return servir(r.getUrl()); }
         });
-        FrameLayout f = new FrameLayout(this);
+        FrameLayout f = cadre = new FrameLayout(this);
         f.addView(web);
         f.setOnApplyWindowInsetsListener((v, i) -> {
             Insets s = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
@@ -213,6 +214,7 @@ public class HubActivity extends Activity {
         switch (o.getString("a")) {
             case "pret": vivante = true; envoyer(j("e", "idees", "l", idees.liste())); etat(); if (enAttente != null) { Intent i = enAttente; enAttente = null; recevoir(i); } trier(); break;
             case "etat": etat(); break;
+            case "fond": cadre.setBackgroundColor(Color.argb((int) Math.round(255 * Math.max(0, Math.min(0.96, o.getDouble("v")))), 11, 14, 16)); break;
             case "ecoute": ecouter(o); break;
             case "finEcoute": ecoute.arreter(true); break;
             case "stop": toutStopper(); break;
