@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
 permissions: { contents: write }
 env:
+  ANDROID_USER_HOME: /home/runner/signature
   TAG: prism-b10772-e8fd209
   SHA: 801efa3e7a7a236f739a6cb1326b1395370aa662fddb21ccde0925989b9d5d63
 jobs:
@@ -17,7 +18,7 @@ jobs:
         with: { gradle-version: '8.13' }
       - name: Signature stable entre deux versions
         uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: signature-v1 }
+        with: { path: /home/runner/signature, key: signature-v2 }
       - name: Cache puce graphique
         id: vk
         uses: actions/cache@v4
