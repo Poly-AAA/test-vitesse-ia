@@ -32,8 +32,8 @@ def prendre(repo,f):
     if not os.path.exists(d):subprocess.run(['curl','-fsSL','--retry','3','-o',d,HF+repo+'/resolve/main/'+f],check=True)
     return d
 class Serveur:
-    def __init__(s,m,y=None):
-        s.p=subprocess.Popen([os.environ['LLAMA'],'-m',m,'-c','8192','-np','1','-t','4','--host','127.0.0.1','--port','18101','--api-key','k','--jinja','-ngl','0']+(['--mmproj',y,'--no-mmproj-offload'] if y else []),stdout=open('/tmp/s.log','w'),stderr=subprocess.STDOUT)
+    def __init__(s,m,y=None,plus=[]):
+        s.p=subprocess.Popen([os.environ['LLAMA'],'-m',m,'-c','8192','-np','1','-t','4','--host','127.0.0.1','--port','18101','--api-key','k','--jinja','-ngl','0']+(['--mmproj',y,'--no-mmproj-offload'] if y else [])+plus,stdout=open('/tmp/s.log','w'),stderr=subprocess.STDOUT)
         for _ in range(600):
             try:urllib.request.urlopen('http://127.0.0.1:18101/health',timeout=2);return
             except Exception:
@@ -79,6 +79,11 @@ def modifier():
         except Exception as e:ok('modifier : '+t,False,str(e)[:200]);continue
         open('/tmp/j.js','w').write('new Function("Appli",'+json.dumps(x['js'])+')');v=subprocess.run(['node','/tmp/j.js'],capture_output=True).returncode==0;ok('modifier : '+t,f(x) and v,json.dumps(x,ensure_ascii=False)[:700])
     s.fin()
+def devin():
+    g=next(r for r in RO if r['id']=='reflechir')['conseils'][0];c=RO[0]['conseils'][0];m=prendre(g['repo'],g['fichier']);q=[{'role':'user','content':'Explique en français comment marche une enceinte.'}];v=[]
+    for x in[[],['-md',prendre(c['repo'],c['fichier']),'-devd','none','-ngld','0','--spec-draft-n-max','6']]:
+        s=Serveur(m,plus=x);t=s.dis(q,72,0);v.append(s.tm['predicted_per_second']);print('    ',v[-1],s.tm.get('draft_n'),s.tm.get('draft_n_accepted'),t[:120]);s.fin()
+    ok('à deux : le moteur accepte',True,f'{v} (vitesse du serveur, pas du téléphone)')
 def voir():
     c=next(r for r in RO if r['id']=='voir')['conseils'][0];ch,y=fichiers(c['repo']);s=Serveur(prendre(c['repo'],ch[0]),prendre(c['repo'],y[0]))
     from PIL import Image,ImageDraw
@@ -90,7 +95,7 @@ def ecoute():
     subprocess.run("espeak-ng -v fr -s 145 -w /tmp/a.wav \"Rappelle-moi d'acheter le transformateur demain à dix heures.\" && ffmpeg -loglevel error -y -i /tmp/a.wav -ar 16000 -ac 1 /tmp/b.wav",shell=True,check=True);t=time.time()
     r=subprocess.run([os.environ['TRANSCRIBE'],'-m',m,'-l','fr','--timestamps','none','--threads','4','--backend','cpu','-q','-o','/tmp/e.txt','/tmp/b.wav'],capture_output=True,text=True)
     x=open('/tmp/e.txt').read().strip() if os.path.exists('/tmp/e.txt') else r.stderr[-500:];ok('écoute en français','demain' in x.lower() and 'transform' in x.lower(),f'{x} ({time.time()-t:.1f}s)')
-for n in sys.argv[1:] or['catalogue','ecoute','cerveau','voir','modifier']:
+for n in sys.argv[1:] or['catalogue','ecoute','cerveau','voir','modifier','devin']:
     print('==',n)
     try:globals()[n]()
     except SystemExit as e:ok(n,False,str(e))

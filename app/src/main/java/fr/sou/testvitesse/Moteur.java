@@ -33,11 +33,11 @@ final class Moteur {
     static final class Reponse { String texte; double motsSec, lectureSec, totalSec; int lus, ecrits; }
 
     void demarrer(String dossierLibs, File modele, File yeux, boolean gpu, File tmp) throws Exception {
-        demarrer(dossierLibs, modele, yeux, gpu ? "" : null, 6, tmp);
+        demarrer(dossierLibs, modele, yeux, gpu ? "" : null, 6, null, tmp);
     }
 
-    /** puce : null = processeur, "" = au choix du moteur, sinon le nom d'une puce graphique. */
-    void demarrer(String dossierLibs, File modele, File yeux, String puce, int fils, File tmp) throws Exception {
+    /** devin : petit modèle qui propose les mots, le gros les valide. puce : null = processeur, "" = au choix du moteur, sinon le nom d'une puce graphique. */
+    void demarrer(String dossierLibs, File modele, File yeux, String puce, int fils, File devin, File tmp) throws Exception {
         final boolean gpu = puce != null;
         arreter();
         synchronized (journal) { journal.setLength(0); }
@@ -48,6 +48,7 @@ final class Moteur {
         if (gpu) { c.addAll(Arrays.asList("-ngl", "99")); if (!puce.isEmpty()) c.addAll(Arrays.asList("--device", puce)); }
         else c.addAll(Arrays.asList("--device", "none", "-ngl", "0"));
         if (!gpu && yeux != null) c.add("--no-mmproj-offload");
+        if (devin != null) c.addAll(Arrays.asList("-md", devin.getPath(), "-devd", "none", "-ngld", "0", "--spec-draft-n-max", "6"));
         ProcessBuilder b = new ProcessBuilder(c).redirectErrorStream(true).directory(tmp);
         b.environment().put("LD_LIBRARY_PATH", dossierLibs + ":/vendor/lib64");
         b.environment().put("TMPDIR", tmp.getPath());

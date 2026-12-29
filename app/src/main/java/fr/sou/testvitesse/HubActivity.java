@@ -234,6 +234,7 @@ public class HubActivity extends Activity {
             case "trier": trier(); break;
             case "ouvrir": { Uri u = Uri.parse(o.getString("u")); if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) startActivity(new Intent(Intent.ACTION_VIEW, u)); break; }
             case "copier": getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("IA", o.getString("t"))); break;
+            case "partager": startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, o.getString("t")), "Envoyer à Claude")); break;
             case "vibre": vibrer(o.getJSONArray("m")); break;
             case "test": cerveau.arreter(); expert.arreter(); chargeC = chargeE = null; startActivity(new Intent(this, MainActivity.class)); break;
             case "recharger": ouvrirPage(false); break;
@@ -424,7 +425,8 @@ public class HubActivity extends Activity {
         File tmp = new File(getCacheDir(), c ? "c" : "x"); tmp.mkdirs();
         Moteur q = c ? cerveau : expert;
         JSONObject a = accord(cle);
-        try { q.demarrer(getApplicationInfo().nativeLibraryDir, f, fy, a.isNull("puce") ? null : a.optString("puce"), a.optInt("fils", 6), tmp); }
+        File devin = a.optBoolean("devin") && pret(role("cerveau")) ? fichierCerveau() : null;
+        try { q.demarrer(getApplicationInfo().nativeLibraryDir, f, devin == null ? fy : null, a.isNull("puce") ? null : a.optString("puce"), a.optInt("fils", 6), devin, tmp); }
         catch (Exception e) {
             String l = q.journal();
             throw new IOException(m.optString("nom") + " ne démarre pas : " + e.getMessage() + "\n" + l.substring(Math.max(0, l.length() - 500)));
@@ -595,6 +597,11 @@ public class HubActivity extends Activity {
 
     // ------------------------------------------------------------------ réglage automatique pour ce téléphone
 
+    private File fichierCerveau() {
+        JSONObject m = role("cerveau").optJSONObject("modele");
+        return new File(dossier, local(m.optString("repo"), m.optString("fichier")));
+    }
+
     private JSONObject accord(String cle) {
         try { return new JSONObject(prefs.getString("accord:" + cle, "{\"puce\":null,\"fils\":6}")); }
         catch (JSONException e) { return j("puce", JSONObject.NULL, "fils", 6); }
@@ -622,14 +629,17 @@ public class HubActivity extends Activity {
             String cle = vus.get(n), y = m.isNull("yeux") ? "" : m.optString("yeux");
             File f = new File(dossier, local(m.getString("repo"), m.getString("fichier"))), fy = y.isEmpty() ? null : new File(dossier, local(m.getString("repo"), y));
             double top = 0; Object[] choix = null;
+            List<Object[]> ici = new ArrayList<>(essais);
+            if (f.length() > 1.8e9 && pret(role("cerveau"))) ici.add(new Object[]{null, 6, true});
             bilan.append("\n").append(m.optString("nom")).append('\n');
-            for (Object[] e : essais) {
+            for (Object[] e : ici) {
+                boolean devin = e.length > 2;
                 if (coupe()) throw new Coupe();
                 if (temperature() > TEMP_MAX - 3) { bilan.append("Arrêté : téléphone chaud.\n"); break; }
-                String nom = e[0] == null ? "processeur, " + e[1] + " cœurs" : "puce graphique";
+                String nom = devin ? "à deux, le cerveau devine" : e[0] == null ? "processeur, " + e[1] + " cœurs" : "puce graphique";
                 envoyer(j("e", "pas", "t", m.optString("nom") + "\n" + nom));
                 try {
-                    expert.demarrer(libs, f, fy, (String) e[0], (Integer) e[1], tmp);
+                    expert.demarrer(libs, f, devin ? null : fy, (String) e[0], (Integer) e[1], devin ? fichierCerveau() : null, tmp);
                     JSONArray q = new JSONArray().put(j("role", "user", "content", "Explique en français comment marche une enceinte."));
                     expert.discuter(q, 24, 0, null, null);                       // tour de chauffe
                     Moteur.Reponse a = expert.discuter(q, 72, 0, null, null);
@@ -641,8 +651,8 @@ public class HubActivity extends Activity {
                 finally { expert.arreter(); chargeE = null; }
             }
             if (choix != null) {
-                prefs.edit().putString("accord:" + cle, j("puce", choix[0] == null ? JSONObject.NULL : choix[0], "fils", choix[1], "vit", top).toString()).apply();
-                bilan.append("Gardé : ").append(choix[0] == null ? "processeur, " + choix[1] + " cœurs" : "puce graphique").append('\n');
+                prefs.edit().putString("accord:" + cle, j("puce", choix[0] == null ? JSONObject.NULL : choix[0], "fils", choix[1], "devin", choix.length > 2, "vit", top).toString()).apply();
+                bilan.append("Gardé : ").append(choix.length > 2 ? "à deux, le cerveau devine" : choix[0] == null ? "processeur, " + choix[1] + " cœurs" : "puce graphique").append('\n');
             }
         }
         envoyer(j("e", "fin", "t", bilan.toString().trim(), "qui", "Réglage", "sec", 0, "vit", 0));
@@ -661,6 +671,8 @@ public class HubActivity extends Activity {
         attenteMicro = o;
         boolean auto = o.optBoolean("continu");
         envoyer(j("e", "ecoute"));
+        // Le cerveau se réveille pendant que l'utilisateur parle.
+        if (pret(role("cerveau"))) auTravail(() -> { try { charger(role("cerveau")); } catch (Exception plusTard) { /* redemandé à la réponse */ } });
         ecoute.commencer(new File(getCacheDir(), "dit.wav"), auto, new Ecoute.Suivi() {
             @Override public void niveau(double v) { envoyer(j("e", "niveau", "v", v)); }
             @Override public void erreur(String e) { HubActivity.this.erreur(new IOException(e)); envoyer(j("e", "pause")); }
@@ -675,7 +687,7 @@ public class HubActivity extends Activity {
                         if (coupe()) return;
                         if (t.isEmpty()) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                         envoyer(j("e", "entendu", "t", t, "continu", auto));   // l'écran ajoute le contexte et renvoie « ecrire »
-                    } catch (Exception e) { erreur(e); envoyer(j("e", "pause")); }
+                    } catch (Exception e) { HubActivity.this.erreur(e); envoyer(j("e", "pause")); }
                 });
             }
         });

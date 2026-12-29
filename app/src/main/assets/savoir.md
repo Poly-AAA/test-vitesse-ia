@@ -21,6 +21,10 @@ Poco F8 Pro : Snapdragon 8 Elite, processeur Oryon, puce graphique Adreno 830, p
 - Adreno par Vulkan : essayé dans cette appli, puce pas détectée pour l'instant.
 - Hexagon : reconnu par llama.cpp, encore expérimental. Avec Q4_0 aussi.
 - Bonsai en PQ2_0 demande le moteur de PrismML. En Q2_0, il marche avec llama.cpp officiel récent.
-- Quand tu cherches ou proposes une IA pour ce téléphone : format GGUF, 0,3 à 4 milliards de paramètres pour répondre vite, 9 milliards au plus, moins de 7 Go. À qualité égale, prends la version Q4_0, la mieux gérée par l'Adreno. Regarde aussi Qualcomm AI Hub, qui propose des modèles déjà convertis pour le Snapdragon 8 Elite (pas branché dans l'appli).
-- Ça s'appelle l'optimisation pour l'appareil, ou autotuning. L'appli le fait avec « accorde-toi à mon téléphone » : elle essaie 2, 4, 6 et 8 cœurs, puis la puce graphique, et garde le plus rapide.
+- Quand tu cherches ou proposes une IA pour ce téléphone : format GGUF, 0,3 à 4 milliards de paramètres pour répondre vite, 9 milliards au plus, moins de 7 Go. À qualité égale, prends la version Q4_0, la mieux gérée par l'Adreno. Avant de télécharger, regarde les vitesses publiées sur Qualcomm AI Hub pour « Snapdragon 8 Elite » (SM8750).
+- Qualcomm AI Hub Workbench essaie un modèle à distance sur de vrais Snapdragon. Il faut un compte et une clé, et il prend PyTorch, ONNX ou TFLite, pas GGUF. Pas encore branché ici.
+- GenieX, le moteur libre de Qualcomm, fait tourner les GGUF sur la puce IA, la puce graphique ou le processeur du Snapdragon 8 Elite, sous Android. Piste numéro un pour aller plus vite. Pas encore branché ici.
+- Google Colab : utile pour convertir un modèle en Q4_0. Inutile pour mesurer la vitesse, ce n'est pas la même puce.
+- Ça s'appelle l'optimisation pour l'appareil, ou autotuning. L'appli le fait avec « accorde-toi à mon téléphone » : elle essaie 2, 4, 6 et 8 cœurs, puis la puce graphique, puis « à deux » (le petit cerveau devine les mots, le gros valide), et garde le plus rapide.
 - Méthode : une seule chose changée à la fois, même question, téléphone froid et débranché, trois essais, noter vitesse, mémoire et chauffe. Garder le plus rapide qui répond aussi bien.
+- Pour ne pas recharger sans arrêt : grouper le travail par IA (toutes les images d'abord, puis tout le son).
