@@ -22,14 +22,14 @@ jobs:
       - name: Cache puce graphique
         id: vk
         uses: actions/cache@v4
-        with: { path: vulkan, key: 'vulkan-${{ env.TAG }}-v1' }
+        with: { path: vulkan, key: 'vulkan-${{ env.TAG }}-v2' }
       - name: Compiler le module puce graphique (Vulkan)
         if: steps.vk.outputs.cache-hit != 'true'
         run: |
           set -euxo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq glslc libvulkan-dev ninja-build
-          NDK=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* | sort -V | tail -1)
           git clone -q --depth 1 --branch "$TAG" https://github.com/PrismML-Eng/llama.cpp src
           git clone -q --depth 1 --branch v1.4.309 https://github.com/KhronosGroup/Vulkan-Headers vkh
           git clone -q --depth 1 https://github.com/KhronosGroup/SPIRV-Headers spv
@@ -40,13 +40,16 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON \
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF \
-            -DVulkan_INCLUDE_DIR=$PWD/vkh/include -DVulkan_LIBRARY=$LIB -DVulkan_GLSLC_EXECUTABLE=$(which glslc) \
+            -DCMAKE_MODULE_LINKER_FLAGS="-Wl,--no-undefined -static-libstdc++" -DVulkan_INCLUDE_DIR=$PWD/vkh/include -DVulkan_LIBRARY=$LIB -DVulkan_GLSLC_EXECUTABLE=$(which glslc) \
             -DSPIRV-Headers_DIR=$PWD/spvi/share/cmake/SPIRV-Headers \
             -DCMAKE_CXX_FLAGS="-I$PWD/vkh/include -I$PWD/spvi/include"
           cmake --build b --target ggml-vulkan
           mkdir -p vulkan
           find b -name 'libggml-vulkan.so' -exec cp {} vulkan/ \;
           $(find $NDK -name llvm-strip | head -1) vulkan/libggml-vulkan.so
+          # Aucun morceau de la bibliothèque C++ ne doit manquer.
+          NM=$(find $NDK -name llvm-nm | head -1)
+          if $NM -D --undefined-only vulkan/libggml-vulkan.so | grep __ndk1; then echo "::error::module Vulkan incomplet"; exit 1; fi
           rm -rf src b vkh spv spvi
           ls -la vulkan
       - name: Moteur Bonsai (PrismML)

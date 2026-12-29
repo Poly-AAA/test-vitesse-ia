@@ -21,6 +21,7 @@ import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.speech.RecognitionListener;
@@ -257,6 +258,7 @@ public class MainActivity extends Activity {
         lancer(() -> {
             enCours = m.nom + ", puce " + (g ? "graphique" : "processeur");
             double t0 = temperature();
+            String avant = conditions();
             charge = null;                       // on recharge pour mesurer le vrai temps de départ
             charger(m, g);
             dire("Test texte en cours…");
@@ -275,6 +277,7 @@ public class MainActivity extends Activity {
             if (im != null) s.append(String.format(Locale.FRANCE, "Image : %.1f s au total, %.1f tokens/s\n", im.totalSec, im.motsSec));
             s.append(String.format(Locale.FRANCE, "RAM max du moteur : %.1f Go\nBatterie : %.1f → %.1f °C\n",
                 moteur.ramMaxGo(), t0, temperature()));
+            s.append("Avant : ").append(avant).append("\nAprès : ").append(conditions()).append('\n');
             String res = s + "\nTexte : " + a.texte + (im == null ? "" : "\n\nImage (" + nImg + ") : " + im.texte);
             if (g && !moteur.gpuUtilise()) res += "\n\n--- Diagnostic puce graphique ---\n" + moteur.journalGpu()
                 + Moteur.diagnostic(getApplicationInfo().nativeLibraryDir, getCacheDir());
@@ -389,6 +392,26 @@ public class MainActivity extends Activity {
             }
             bImage.setText("Image prête ✓");
         } catch (Exception e) { dire("Image illisible : " + e.getMessage()); }
+    }
+
+    private volatile boolean visible;
+    @Override protected void onResume() { super.onResume(); visible = true; }
+    @Override protected void onPause() { visible = false; super.onPause(); }
+
+    /** Ce qui peut ralentir le téléphone pendant un test. */
+    private String conditions() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        BatteryManager bm = getSystemService(BatteryManager.class);
+        boolean dl = false;
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_RUNNING))) {
+            dl = c != null && c.getCount() > 0;
+        }
+        return "batterie " + bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " %"
+            + (bm.isCharging() ? ", en charge" : "")
+            + ", éco " + (pm.isPowerSaveMode() ? "OUI" : "non")
+            + ", chauffe " + pm.getCurrentThermalStatus() + "/6"
+            + (visible ? "" : ", appli en arrière-plan")
+            + (dl ? ", téléchargement en cours" : "");
     }
 
     private double temperature() {
