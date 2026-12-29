@@ -1,14 +1,14 @@
 #!/bin/bash
 # Démarre la vraie appli sur un téléphone virtuel et regarde si elle tient.
 P=fr.sou.testvitesse
-photo(){ timeout 90 adb exec-out screencap -p > /tmp/$1.png; convert /tmp/$1.png -resize 300x -quality 62 /tmp/$1.jpg; echo "PHOTO $1 $(base64 -w0 /tmp/$1.jpg)"; }
-curl -fsSLo a.apk https://github.com/$GITHUB_REPOSITORY/releases/download/test/MonIA.apk
+photo(){ if timeout 60 adb shell dumpsys window windows | grep -q 'Not Responding'; then timeout 60 adb shell input tap $((X*30/100)) $((Y*568/1000)); sleep 3; fi; timeout 90 adb exec-out screencap -p > /tmp/$1.png; convert /tmp/$1.png -resize 300x -quality 62 /tmp/$1.jpg; echo "PHOTO $1 $(base64 -w0 /tmp/$1.jpg)"; }
+curl -fsSLo a.apk "https://github.com/$GITHUB_REPOSITORY/releases/download/test/MonIA.apk?$RANDOM"
 timeout 90 adb shell getprop ro.product.cpu.abilist
-timeout 300 adb install -r a.apk || exit 1
+echo "VERSION $(unzip -p a.apk assets/index.html | grep -c 'fD=-1') $(sha256sum a.apk)"; timeout 300 adb install -r a.apk || exit 1
+W=$(timeout 90 adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); X=${W%x*}; Y=${W#*x}
 timeout 90 adb shell settings put global hide_error_dialogs 1; timeout 90 adb shell settings put global window_animation_scale 0; sleep 40; timeout 90 adb logcat -c
 timeout 90 adb shell am start -W -n $P/.HubActivity
 sleep 14; photo depart
-W=$(timeout 90 adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); X=${W%x*}; Y=${W#*x}
 timeout 90 adb shell am start -W -n $P/.HubActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Lampe_en_carbone"
 sleep 5; photo partage
 A="timeout 90 adb"
