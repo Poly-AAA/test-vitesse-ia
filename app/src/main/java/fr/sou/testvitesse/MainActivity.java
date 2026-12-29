@@ -22,6 +22,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -40,7 +41,9 @@ import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -60,7 +63,7 @@ public class MainActivity extends Activity {
     private File dossier;
     private int choix = 0;
     private boolean gpu = false, occupe = false, chaud = false;
-    private String image, charge;
+    private String image, nomImage = "", charge;
     private TextView etat, sortie;
     private Button bMode, bImage, bTest, bParler;
     private BaseAdapter liste;
@@ -122,11 +125,19 @@ public class MainActivity extends Activity {
         bMode = bouton(l1, "Puce : processeur", v -> {
             gpu = !gpu; bMode.setText(gpu ? "Puce : graphique" : "Puce : processeur");
         });
-        bImage = bouton(l1, "Choisir une image", v ->
-            startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 1));
+        bImage = bouton(l1, "Choisir une image", v -> {
+            if (image == null) { choisirImage(); return; }
+            new AlertDialog.Builder(this).setMessage("Image : " + nomImage)
+                .setPositiveButton("Changer", (d, w) -> choisirImage())
+                .setNegativeButton("Enlever", (d, w) -> { image = null; bImage.setText("Choisir une image"); }).show();
+        });
         bTest = bouton(l2, "Tester", v -> tester());
         bParler = bouton(l2, "Parler", v -> parler());
-        bouton(l3, "Copier résultats", v -> copier(prefs.getString("resultats", "Aucun test.")));
+        bouton(l3, "Copier tout", v -> {
+            String tout = prefs.getString("resultats", "Aucun test.");
+            copier(tout);
+            dire("Tous les tests sont copiés :\n\n" + tout);
+        });
         bouton(l3, "Copier journal", v -> copier(moteur.journal()));
         bouton(l3, "Stop", v -> { voix.stop(); charge = null; moteur.arreter(); });
         r.addView(l1); r.addView(l2); r.addView(l3);
@@ -242,8 +253,9 @@ public class MainActivity extends Activity {
         final Modele m = Modele.LISTE[choix];
         if (occupe) return;
         if (!pret(m)) { telecharger(m); return; }
-        final boolean g = gpu; final String img = image;
+        final boolean g = gpu; final String img = image, nImg = nomImage;
         lancer(() -> {
+            enCours = m.nom + ", puce " + (g ? "graphique" : "processeur");
             double t0 = temperature();
             charge = null;                       // on recharge pour mesurer le vrai temps de départ
             charger(m, g);
@@ -263,10 +275,11 @@ public class MainActivity extends Activity {
             if (im != null) s.append(String.format(Locale.FRANCE, "Image : %.1f s au total, %.1f tokens/s\n", im.totalSec, im.motsSec));
             s.append(String.format(Locale.FRANCE, "RAM max du moteur : %.1f Go\nBatterie : %.1f → %.1f °C\n",
                 moteur.ramMaxGo(), t0, temperature()));
-            String res = s.toString();
-            prefs.edit().putString("resultats", prefs.getString("resultats", "") + res + "\n")
-                .putString("dernier:" + m.nom, String.format(Locale.FRANCE, "%.1f tokens/s, %s", a.motsSec, puce)).apply();
-            dire(res + "\nTexte : " + a.texte + (im == null ? "" : "\n\nImage : " + im.texte));
+            String res = s + "\nTexte : " + a.texte + (im == null ? "" : "\n\nImage (" + nImg + ") : " + im.texte);
+            garder(res);
+            enCours = null;
+            prefs.edit().putString("dernier:" + m.nom, String.format(Locale.FRANCE, "%.1f tokens/s, %s", a.motsSec, puce)).apply();
+            dire(res);
         });
     }
 
@@ -278,12 +291,27 @@ public class MainActivity extends Activity {
             catch (Exception e) {
                 charge = null;
                 String j = moteur.journal();
+                String cause = chaud ? "arrêté, batterie trop chaude" : "raté, " + e.getMessage();
+                if (enCours != null) garder(enCours + "\n" + cause + "\n" + j.substring(Math.max(0, j.length() - 800)));
+                enCours = null;
                 dire(chaud ? "Arrêté : batterie à plus de " + (int) TEMP_MAX + " °C."
                     : "Raté : " + e.getMessage() + "\n\nFin du journal :\n" + j.substring(Math.max(0, j.length() - 1200)));
                 moteur.arreter();
             }
             ui.post(() -> { occupe = false; boutons(); liste.notifyDataSetChanged(); });
         });
+    }
+
+    private volatile String enCours;   // test en cours, pour noter aussi les ratés
+
+    /** Ajoute un test à l'historique, jamais effacé sauf si l'appli est désinstallée. */
+    private void garder(String res) {
+        String h = new SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(new Date());
+        prefs.edit().putString("resultats", prefs.getString("resultats", "") + "=== " + h + " ===\n" + res + "\n\n").commit();
+    }
+
+    private void choisirImage() {
+        startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 1);
     }
 
     private interface Tache { void faire() throws Exception; }
@@ -352,6 +380,10 @@ public class MainActivity extends Activity {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             bm.compress(Bitmap.CompressFormat.JPEG, 88, o);
             image = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+            nomImage = "image";
+            try (Cursor q = getContentResolver().query(d.getData(), new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (q != null && q.moveToFirst() && q.getString(0) != null) nomImage = q.getString(0);
+            }
             bImage.setText("Image prête ✓");
         } catch (Exception e) { dire("Image illisible : " + e.getMessage()); }
     }
