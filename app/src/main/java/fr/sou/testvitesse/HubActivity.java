@@ -452,6 +452,13 @@ public class HubActivity extends Activity {
     private static final JSONObject TXT = j("type", "string"), NB = j("type", "integer");
 
     /** Choisit le membre. Même méthode que le banc d'essai (banc/essai.py). */
+    private String evident(String t) throws JSONException {
+        String b = t.trim().toLowerCase(Locale.FRANCE).replace('’', '\'');
+        JSONArray e = consignes.getJSONArray("evident");
+        for (int i = 0; i < e.length(); i++) if (java.util.regex.Pattern.compile(e.getJSONArray(i).getString(0), java.util.regex.Pattern.UNICODE_CHARACTER_CLASS).matcher(b).find()) return e.getJSONArray(i).getString(1);
+        return "";
+    }
+
     private String aiguiller(Moteur m, String t) throws Exception {
         StringBuilder s = new StringBuilder(); JSONArray ids = new JSONArray();
         for (int i = 0; i < roles.length(); i++) {
@@ -484,8 +491,8 @@ public class HubActivity extends Activity {
         JSONObject c = role("cerveau");
         String qui = o.optString("role");
         String b = t.toLowerCase(Locale.FRANCE);
-        if (qui.isEmpty() && (b.startsWith("mode libre") || b.contains("sans censure"))) qui = "libre";
         if (qui.isEmpty() && image != null) qui = pret(role("voir")) ? "voir" : "cerveau";
+        if (qui.isEmpty()) qui = evident(t);
         if (!pret(c) && qui.isEmpty()) throw new IOException("Il me faut un cerveau. Ouvre IA, Cerveau, puis Télécharger.");
         if (qui.isEmpty()) qui = aiguiller(charger(c), t);
         if (coupe()) throw new Coupe();
@@ -584,16 +591,33 @@ public class HubActivity extends Activity {
         ecoute.arreter(false); voix.stop(); cerveau.couper(); expert.couper();
     }
 
-    /** L'IA change l'appli : réglages, style ou petit bout de programme, que l'utilisateur garde ou enlève. */
+    /** L'IA change l'appli. Petites questions successives : les petits modèles s'y trompent bien moins. */
     private void modifier(String t, String reglages) throws Exception {
         JSONObject r = pret(role("coder")) ? role("coder") : role("cerveau");
-        JSONObject n = j("type", "integer", "minimum", 0, "maximum", 100), p = new JSONObject();
-        for (String k : new String[]{"taille", "fil", "glitch", "sombre", "humour", "franchise", "son", "vibre", "tele", "parle"}) p.put(k, n);
-        JSONObject a = remplir(charger(r), consignes.getString("modifier").replace("{S}", reglages), "Demande : " + t,
-            schema("nom", TXT, "reglages", j("type", "object", "properties", p, "additionalProperties", false), "css", TXT, "js", TXT), 1200);
-        envoyer(a.put("e", "module").put("demande", t));
+        Moteur m = charger(r);
+        String q = "Demande : " + t;
+        JSONObject a = remplir(m, consignes.getString("modifier"), q, schema("genre", choix("reglage", "style", "bouton", "autre"), "nom", TXT), 80);
+        JSONObject out = j("e", "module", "demande", t, "nom", a.optString("nom"), "reglages", new JSONObject(), "css", "", "js", "");
+        switch (a.getString("genre")) {
+            case "reglage": {
+                JSONObject x = remplir(m, consignes.getString("mod_reglage").replace("{S}", reglages), q,
+                    schema("cle", choix("taille", "fil", "glitch", "sombre", "humour", "franchise", "son", "vibre", "tele", "parle"), "valeur", j("type", "integer", "minimum", 0, "maximum", 100)), 50);
+                out.put("reglages", j(x.getString("cle"), x.getInt("valeur"))); break; }
+            case "style": {
+                JSONObject x = remplir(m, consignes.getString("mod_style"), q, schema("element", choix("menu", "haut", "notification", "boule", "fiche", "titres", "texte", "boutons", "verre"), "css", TXT), 200);
+                out.put("css", Style.regle(x.getString("element"), x.getString("css"))); break; }
+            case "bouton": {
+                JSONObject x = remplir(m, consignes.getString("mod_bouton"), q, schema("texte", TXT, "action", choix("page", "tache", "demander"),
+                    "page", choix("projets", "faire", "planifier", "perso", "ia", "discussion", "reglages", "aucune"), "valeur", TXT), 120);
+                boolean page = x.getString("action").equals("page") && !x.getString("page").equals("aucune");
+                String f = page ? "page" : x.getString("action").equals("tache") ? "tache" : "demander", v = page ? x.getString("page") : x.getString("valeur").isEmpty() ? x.getString("texte") : x.getString("valeur");
+                out.put("js", "Appli.bouton(" + JSONObject.quote(x.getString("texte")) + ",()=>Appli." + f + "(" + JSONObject.quote(v) + "))"); break; }
+            default: out.put("js", remplir(m, consignes.getString("mod_autre"), q, schema("js", TXT), 900).getString("js"));
+        }
+        envoyer(out);
         envoyer(j("e", "pause"));
     }
+    private static JSONObject choix(String... v) { return j("type", "string", "enum", new JSONArray(java.util.Arrays.asList(v))); }
 
     // ------------------------------------------------------------------ réglage automatique pour ce téléphone
 

@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg ninja-build && pip install -q pillow
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ninja-build && pip install -q pillow piper-tts
       - name: Moteurs pour serveur
         run: |
           set -eu

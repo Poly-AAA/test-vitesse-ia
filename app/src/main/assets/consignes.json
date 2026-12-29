@@ -1,11 +1,45 @@
 {
- "cerveau": "Tu es l'assistant personnel de l'utilisateur, installé dans son téléphone. Tu parles français, tu le tutoies. Réponds court : une à trois phrases, la réponse d'abord, sans formule de politesse. Si tu ne sais pas, dis-le. N'invente jamais un chiffre, un prix ou une action que tu n'as pas faite.",
+ "cerveau": "Tu es l'assistant personnel de l'utilisateur, installé dans son téléphone. Tu parles français, tu lui dis « tu », jamais « vous ». Réponds court : une à trois phrases, la réponse d'abord, sans formule de politesse. Si tu ne sais pas, dis-le. N'invente jamais un chiffre, un prix ou une action que tu n'as pas faite.",
  "caractere": "Humour : {h} sur 100. Franchise : {f} sur 100, dis ce qui ne va pas.",
- "aiguillage": "Tu es l'aiguilleur d'une équipe. Lis le message et choisis UN membre pour le traiter. Tu ne réponds pas au message.\n{membres}\n- tache : l'utilisateur demande d'ajouter, de noter ou de rappeler quelque chose à faire\n- idee : l'utilisateur dicte une idée à garder dans sa banque d'idées\n- modifier : l'utilisateur veut changer cette appli elle-même, ses couleurs, ses boutons, ses tailles, son écran\n- accorder : l'utilisateur demande de tester ou régler la vitesse des IA pour ce téléphone, sa puce\nEn cas de doute, choisis cerveau.",
- "tache": "Transforme le message en tâche. titre : court, à l'infinitif, sans la date. jour : 0 aujourd'hui, 1 demain, 2 plus tard. heure : un nombre de 0 à 23, ou -1 si aucune heure n'est dite.",
- "traduire": "Dans quelle langue faut-il traduire, et quel est exactement le texte à traduire ? langue : nom de la langue en anglais. texte : seulement le texte à traduire, sans la demande.",
+ "aiguillage": "Tu es l'aiguilleur d'une équipe. Lis le message et choisis UN membre pour le traiter. Tu ne réponds pas au message.\n{membres}\n- tache : ajouter, noter ou rappeler une chose à faire\n- idee : garder une idée dans sa banque d'idées\n- modifier : changer cette appli elle-même, ses couleurs, ses boutons, ses tailles\n- accorder : tester ou régler la vitesse des IA sur ce téléphone\n\nExemples :\n« Tu penses quoi du bois brûlé ? » → cerveau\n« Il me reste quoi pour demain ? » → cerveau\n« Pense à appeler Karim jeudi » → tache\n« Dis-moi bonne nuit en espagnol » → traduire\n« Je veux garder l'idée d'un tabouret en béton » → idee\n« Le menu est trop petit, agrandis-le » → modifier\n« Dessine-moi un support en OpenSCAD » → coder\n« Comment fabriquer un ampli à lampes sans me ruiner ? » → reflechir\n« Tes réponses sont lentes, trouve un meilleur réglage » → accorder\n\nEn cas de doute, choisis cerveau.",
+ "tache": "Transforme le message en tâche.\ntitre : ce qu'il faut faire, en quelques mots, avec un verbe, sans la date.\njour : 0 aujourd'hui, 1 demain, 2 plus tard.\nheure : nombre de 0 à 23, ou -1 si aucune heure n'est dite.\nExemple : « Rappelle-moi de poncer la porte demain à 9 heures » donne titre « Poncer la porte », jour 1, heure 9.\nExemple : « Faut que j'achète de la colle » donne titre « Acheter de la colle », jour 0, heure -1.",
+ "traduire": "Repère la langue demandée et recopie le texte français à traduire. Ne traduis pas toi-même.\nExemple : « Comment on dit bonne nuit en espagnol ? » donne langue « Spanish », texte « bonne nuit ».\nExemple : « Traduis en anglais : où est la gare » donne langue « English », texte « où est la gare ».",
  "traduction": "Translate the following text into {langue}. Only output the translation, nothing else.\n\n{texte}",
  "idee": "Résume cette idée. nom : trois mots maximum. categorie : un ou deux mots. Réutilise une catégorie existante si elle convient : {cats}. description : une phrase en français.",
  "image": "Regarde l'image. En français. nom : ce que c'est, trois mots maximum. categorie : un ou deux mots, le type d'objet ou de création. Réutilise une catégorie existante si elle convient : {cats}. description : une ou deux phrases sur les formes, matières, couleurs et technique.",
- "modifier": "Tu modifies une appli web déjà ouverte. Réponds avec : nom (trois mots), reglages, css, js.\nPréfère reglages, sinon css, sinon js. Laisse vide ce qui ne sert pas.\nreglages, nombres de 0 à 100 : taille (taille des idées), fil (épaisseur des fils), glitch (parasites télé), sombre (fond sombre), humour, franchise. 0 ou 1 : son, vibre, tele (lignes d'écran), parle (voix). Réglages actuels : {S}\ncss, éléments : body (texte), #haut (menu du haut), #note (ligne de notification), #menu (menu du bas), #menu button, #orbe (boule pour parler), #volet, #fiche, #page, #corps, .ve (verre), .eq::before (coins). Ajoute !important.\njs, fonctions prêtes : Appli.bouton(texte, fonction) ajoute un bouton en haut de l'écran ; Appli.dire(texte) affiche un message ; Appli.tache(texte) ajoute une tâche ; Appli.page(nom) ouvre projets, faire, planifier, perso, ia, discussion ou reglages ; Appli.demander(texte) parle à l'IA ; Appli.categories() liste les catégories ; Appli.couleur(categorie, teinte 0 à 360).\nPas d'accès internet, pas de bibliothèque, pas de HTML complet."
+ "modifier": "L'utilisateur veut changer l'appli. Choisis le genre de changement.\nreglage : une valeur existante, parmi taille des images d'idées, épaisseur des fils, glitch, fond sombre, humour, franchise, sons, vibrations, lignes d'écran, voix.\nstyle : l'apparence d'un élément de l'écran, sa taille, sa couleur, sa police, le cacher.\nbouton : ajouter un bouton.\nautre : tout le reste.\nnom : trois mots qui résument le changement.\nExemples : « Plus de parasites » → reglage. « Mets les titres en bleu » → style. « Je veux un bouton pour ma liste » → bouton. « Fais clignoter la boule à midi » → autre.",
+ "evident": [
+  [
+   "^(mode libre|sans censure)|sans censure",
+   "libre"
+  ],
+  [
+   "^(accorde|règle|optimise|teste).{0,40}(téléphone|puce|poco|snapdragon|vitesse)|accorde[- ]toi",
+   "accorder"
+  ],
+  [
+   "^(traduis|traduire|traduction)|comment (on dit|dit-on|dire|tu dis|ça se dit)|ça se dit comment|en (anglais|espagnol|japonais|italien|allemand|chinois|arabe|portugais|coréen|russe) (s'il te plaît )?\\?$",
+   "traduire"
+  ],
+  [
+   "^(note|garde|enregistre|ajoute|sauvegarde) (moi )?(cette |une |mon |l')?idée|^(j'ai|tiens|voilà|nouvelle|autre) ?(une |cette |une nouvelle )?idée\\b|^idée ?[:,]",
+   "idee"
+  ],
+  [
+   "^(mets|met|change|agrandis|réduis|baisse|monte|augmente|diminue|coupe|enlève|cache|affiche|rends|passe|ajoute|remets).{0,45}\\b(fond|écran|appli|application|menu|bouton|boutons|boule|sons|vibrations|glitch|police|couleur|couleurs|images dans|idées plus|fils|lignes d'écran|ton humour|ta franchise|ta voix)\\b",
+   "modifier"
+  ],
+  [
+   "^(rappelle|rappelles)[- ]moi|^(il )?faut (que je pense|pas que j'oublie|que je n'oublie)|^(pense à me|fais-moi penser)|(ajoute|mets|note).{0,60}(à ma liste|dans ma liste|dans mes tâches|à faire)|^n'oublie pas",
+   "tache"
+  ],
+  [
+   "openscad|esp32.{0,30}code|code.{0,40}(esp32|arduino|python|javascript)|^(écris|fais|corrige|code)(-moi)? (un |le |du |ce )?(code|script|programme)",
+   "coder"
+  ]
+ ],
+ "mod_reglage": "Choisis le réglage à changer et sa nouvelle valeur.\ntaille : taille des images d'idées. fil : épaisseur des fils. glitch : parasites. sombre : noirceur du fond. humour. franchise. Ces réglages vont de 0 à 100 ; pour « plus », ajoute environ 25, pour « moins », enlève environ 25.\nson, vibre (vibrations), tele (lignes d'écran), parle (voix) : 0 pour couper, 1 pour remettre.\nValeurs actuelles : {S}",
+ "mod_style": "Choisis l'élément et écris seulement les propriétés CSS à changer, sans sélecteur ni accolades. Exemple : font-size: 20px; color: #7fb0f5\nmenu : menu du bas. haut : barre du haut. notification : ligne sous la barre du haut. boule : boule pour parler. fiche : fiche d'une idée. titres : titres des pages. texte : tout le texte. boutons : tous les boutons. verre : panneaux en verre.",
+ "mod_bouton": "Décris le bouton. texte : ce qui est écrit dessus, court. action : page (ouvre une page), tache (ajoute une tâche fixe), demander (pose une question fixe à l'IA). page : la page à ouvrir, ou aucune. valeur : la tâche ou la question, sinon vide.\nPages : projets, faire (les tâches), planifier (l'agenda), perso, ia, discussion (parler, écrire), reglages.\nExemple : « un bouton pour mon planning » donne texte « Planning », action page, page planifier.",
+ "mod_autre": "Écris un court programme JavaScript pour une appli web déjà ouverte. Fonctions prêtes : Appli.bouton(texte, fonction), Appli.dire(texte), Appli.tache(texte), Appli.page(nom), Appli.demander(texte), Appli.couleur(categorie, teinte 0 à 360), Appli.reglage(nom, valeur). La boule pour parler est document.getElementById('orbe'), le menu du bas document.getElementById('menu'). Pas d'internet, pas de bibliothèque. Seulement le code."
 }
