@@ -40,7 +40,7 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON \
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF \
-            -DCMAKE_MODULE_LINKER_FLAGS="-Wl,--no-undefined -static-libstdc++" -DVulkan_INCLUDE_DIR=$PWD/vkh/include -DVulkan_LIBRARY=$LIB -DVulkan_GLSLC_EXECUTABLE=$(which glslc) \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--exclude-libs,libc++_static.a:libc++abi.a" -DCMAKE_MODULE_LINKER_FLAGS="-Wl,--no-undefined -Wl,--exclude-libs,libc++_static.a:libc++abi.a" -DVulkan_INCLUDE_DIR=$PWD/vkh/include -DVulkan_LIBRARY=$LIB -DVulkan_GLSLC_EXECUTABLE=$(which glslc) \
             -DSPIRV-Headers_DIR=$PWD/spvi/share/cmake/SPIRV-Headers \
             -DCMAKE_CXX_FLAGS="-I$PWD/vkh/include -I$PWD/spvi/include"
           cmake --build b --target ggml-vulkan
@@ -49,7 +49,7 @@ jobs:
           $(find $NDK -name llvm-strip | head -1) vulkan/libggml-vulkan.so
           # Aucun morceau de la bibliothèque C++ ne doit manquer.
           NM=$(find $NDK -name llvm-nm | head -1)
-          if $NM -D --undefined-only vulkan/libggml-vulkan.so | grep __ndk1; then echo "::error::module Vulkan incomplet"; exit 1; fi
+          if $NM -D --undefined-only vulkan/libggml-vulkan.so | grep -E '__ndk1|__cxa_throw|__gxx'; then echo "::error::module Vulkan incomplet"; exit 1; fi
           rm -rf src b vkh spv spvi
           ls -la vulkan
       - name: Moteur Bonsai (PrismML)
@@ -71,6 +71,14 @@ jobs:
               [ -e $D/$n ] || { echo "::error::$(basename $f) demande $n, absent"; exit 1; }
             done
           done
+      - name: Vérifier que le module s'accorde au moteur
+        run: |
+          set -euo pipefail
+          NM=$(find $(ls -d $ANDROID_HOME/ndk/27.* | tail -1) -name llvm-nm | head -1); D=app/src/main/jniLibs/arm64-v8a
+          $NM -D --undefined-only vulkan/libggml-vulkan.so | awk '{print $2}' | grep -E '^(_Z|ggml|gguf)' | sort -u > /tmp/veut || true
+          $NM -D --defined-only $D/libggml-base.so | awk '{print $3}' | sort -u > /tmp/offre
+          wc -l /tmp/veut; comm -23 /tmp/veut /tmp/offre | tee /tmp/manque
+          [ ! -s /tmp/manque ] || { echo "::error::symboles absents du moteur"; exit 1; }
       - run: gradle --no-daemon assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk TestVitesse.apk
       - name: Publier
