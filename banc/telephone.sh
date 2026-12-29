@@ -5,7 +5,7 @@ photo(){ timeout 90 adb exec-out screencap -p > /tmp/$1.png; convert /tmp/$1.png
 curl -fsSLo a.apk https://github.com/$GITHUB_REPOSITORY/releases/download/test/MonIA.apk
 timeout 90 adb shell getprop ro.product.cpu.abilist
 timeout 300 adb install -r a.apk || exit 1
-timeout 90 adb logcat -c
+timeout 90 adb shell settings put global hide_error_dialogs 1; timeout 90 adb shell settings put global window_animation_scale 0; sleep 40; timeout 90 adb logcat -c
 timeout 90 adb shell am start -W -n $P/.HubActivity
 sleep 14; photo depart
 W=$(timeout 90 adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); X=${W%x*}; Y=${W#*x}
