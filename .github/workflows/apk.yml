@@ -1,0 +1,45 @@
+name: APK
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+env:
+  TAG: prism-b10772-e8fd209
+  SHA: 801efa3e7a7a236f739a6cb1326b1395370aa662fddb21ccde0925989b9d5d63
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Signature stable entre deux versions
+        uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: signature-v1 }
+      - name: Moteur Bonsai (PrismML)
+        run: |
+          set -euo pipefail
+          F=llama-$TAG-bin-android-arm64.tar.gz
+          curl -fsSLO https://github.com/PrismML-Eng/llama.cpp/releases/download/$TAG/$F
+          echo "$SHA  $F" | sha256sum -c
+          mkdir -p moteur && tar xzf $F -C moteur
+          find moteur -type f | sort
+          D=app/src/main/jniLibs/arm64-v8a; mkdir -p $D
+          find moteur -name '*.so' -exec cp -L {} $D/ \;
+          cp "$(find moteur -name llama-server -type f | head -1)" $D/libllama_server.so
+          # Chaque bibliothèque demandée doit être fournie ici ou par Android.
+          for f in $D/*.so; do
+            for n in $(readelf -d $f | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
+              case $n in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libvulkan.so|libOpenCL.so) continue;; esac
+              [ -e $D/$n ] || { echo "::error::$(basename $f) demande $n, absent"; exit 1; }
+            done
+          done
+      - run: gradle --no-daemon assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk TestVitesse.apk
+      - name: Publier
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release delete test --yes --cleanup-tag 2>/dev/null || true
+          gh release create test TestVitesse.apk --title "Test vitesse IA" --notes "APK de test pour Poco F8 Pro."

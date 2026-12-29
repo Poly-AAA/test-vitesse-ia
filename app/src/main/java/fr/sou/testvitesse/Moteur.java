@@ -1,0 +1,132 @@
+package fr.sou.testvitesse;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Lance llama-server en local. Accessible seulement depuis le téléphone, avec une clé aléatoire. */
+final class Moteur {
+    private static final int PORT = 18099;
+    private final String cle = UUID.randomUUID().toString();
+    private final StringBuilder journal = new StringBuilder();
+    private volatile Process p;
+    double chargementSec;
+
+    static final class Reponse { String texte; double motsSec, lectureSec, totalSec; int lus, ecrits; }
+
+    void demarrer(String dossierLibs, File modele, File yeux, boolean gpu, File tmp) throws Exception {
+        arreter();
+        synchronized (journal) { journal.setLength(0); }
+        List<String> c = new ArrayList<>(Arrays.asList(
+            dossierLibs + "/libllama_server.so", "-m", modele.getPath(), "--mmproj", yeux.getPath(),
+            "-c", "4096", "-np", "1", "-t", "6", "--host", "127.0.0.1", "--port", "" + PORT, "--api-key", cle));
+        if (gpu) c.addAll(Arrays.asList("-ngl", "99"));
+        else c.addAll(Arrays.asList("--device", "none", "-ngl", "0", "--no-mmproj-offload"));
+        ProcessBuilder b = new ProcessBuilder(c).redirectErrorStream(true).directory(tmp);
+        b.environment().put("LD_LIBRARY_PATH", dossierLibs + ":/vendor/lib64");
+        b.environment().put("TMPDIR", tmp.getPath());
+        b.environment().put("HOME", tmp.getPath());
+        long t0 = System.nanoTime();
+        final Process q = b.start();
+        p = q;
+        new Thread(() -> lire(q)).start();
+        while (true) {
+            if (!q.isAlive()) throw new IOException("Le moteur s'est arrêté (code " + q.exitValue() + ").");
+            if (p != q) throw new IOException("Arrêté.");
+            if (System.nanoTime() - t0 > 240e9) { arreter(); throw new IOException("Chargement trop long (4 min)."); }
+            try {
+                HttpURLConnection h = ouvrir("/health", 2000);
+                if (h.getResponseCode() == 200) break;
+            } catch (IOException attendre) { /* pas encore prêt */ }
+            Thread.sleep(250);
+        }
+        chargementSec = (System.nanoTime() - t0) / 1e9;
+    }
+
+    private void lire(Process q) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(q.getInputStream()))) {
+            String l;
+            while ((l = r.readLine()) != null) synchronized (journal) {
+                journal.append(l).append('\n');
+                if (journal.length() > 60000) journal.delete(0, 20000);
+            }
+        } catch (IOException fin) { /* processus fermé */ }
+    }
+
+    Reponse demander(String question, String imageB64, int max) throws Exception {
+        Object contenu = question;
+        if (imageB64 != null) contenu = new JSONArray()
+            .put(new JSONObject().put("type", "image_url").put("image_url",
+                new JSONObject().put("url", "data:image/jpeg;base64," + imageB64)))
+            .put(new JSONObject().put("type", "text").put("text", question));
+        JSONObject corps = new JSONObject()
+            .put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", contenu)))
+            .put("max_tokens", max).put("temperature", 0.7).put("top_p", 0.8).put("top_k", 20)
+            .put("cache_prompt", false)
+            .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
+        long t0 = System.nanoTime();
+        HttpURLConnection h = ouvrir("/v1/chat/completions", 600000);
+        h.setDoOutput(true);
+        h.setRequestProperty("Content-Type", "application/json");
+        h.getOutputStream().write(corps.toString().getBytes(StandardCharsets.UTF_8));
+        int code = h.getResponseCode();
+        String s;
+        try (InputStream in = code == 200 ? h.getInputStream() : h.getErrorStream()) {
+            s = in == null ? "" : new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        if (code != 200) throw new IOException("Erreur moteur " + code + " : " + s);
+        JSONObject j = new JSONObject(s), t = j.getJSONObject("timings");
+        Reponse r = new Reponse();
+        r.texte = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content").trim();
+        r.motsSec = t.optDouble("predicted_per_second", 0);
+        r.lectureSec = t.optDouble("prompt_per_second", 0);
+        r.lus = t.optInt("prompt_n"); r.ecrits = t.optInt("predicted_n");
+        r.totalSec = (System.nanoTime() - t0) / 1e9;
+        return r;
+    }
+
+    private HttpURLConnection ouvrir(String chemin, int delai) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + PORT + chemin).openConnection();
+        h.setConnectTimeout(2000); h.setReadTimeout(delai);
+        h.setRequestProperty("Authorization", "Bearer " + cle);
+        return h;
+    }
+
+    /** RAM maximale utilisée par le moteur, en Go. */
+    double ramMaxGo() {
+        Process q = p;
+        if (q == null) return 0;
+        Matcher m = Pattern.compile("pid=(\\d+)").matcher(q.toString());
+        if (!m.find()) return 0;
+        try {
+            for (String l : Files.readAllLines(new File("/proc/" + m.group(1) + "/status").toPath()))
+                if (l.startsWith("VmHWM")) return Long.parseLong(l.replaceAll("\\D", "")) / 1048576.0;
+        } catch (Exception inconnu) { /* non lisible */ }
+        return 0;
+    }
+
+    /** Vrai si le journal prouve que des couches sont parties sur la puce graphique. */
+    boolean gpuUtilise() {
+        Matcher m = Pattern.compile("offloaded (\\d+)/\\d+ layers").matcher(journal());
+        return m.find() && !m.group(1).equals("0");
+    }
+
+    String journal() { synchronized (journal) { return journal.toString(); } }
+    boolean actif() { Process q = p; return q != null && q.isAlive(); }
+    void arreter() { Process q = p; p = null; if (q != null) q.destroyForcibly(); }
+}
