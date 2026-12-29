@@ -155,6 +155,12 @@ public class HubActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith(SITE); }
+            /** Si l'écran plante (mémoire, puce graphique), on le reconstruit au lieu de fermer l'appli. */
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                android.util.Log.w("page", "écran perdu, plantage : " + d.didCrash());
+                if (v == web && !isDestroyed()) { toutStopper(); ui.post(() -> { WebView vieux = web; construire(); vieux.destroy(); }); }
+                return true;
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return servir(r.getUrl()); }
         });
         FrameLayout f = new FrameLayout(this);
