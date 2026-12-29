@@ -1,3 +1,11 @@
 <resources>
     <style name="T" parent="android:Theme.Material.Light.NoActionBar"/>
+    <!-- Le fond d'écran du téléphone reste visible derrière l'appli. -->
+    <style name="Hub" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

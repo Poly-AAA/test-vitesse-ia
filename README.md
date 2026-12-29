@@ -1,10 +1,22 @@
-# Test vitesse IA
+# Mon IA
 
-APK de test (étape 0). Mesure la vitesse, la RAM et la chauffe de petits modèles sur le téléphone.
+Appli Android personnelle pour Poco F8 Pro. Tout tourne sur le téléphone, rien n'est envoyé.
 
-1. Choisir un modèle, appuyer sur Tester : il se télécharge en 5G ou Wi-Fi.
-2. Appuyer à nouveau sur Tester une fois prêt.
-3. Changer « Puce » et refaire le test pour comparer processeur et puce graphique.
-4. Copier tout : vitesses, réponses et ratés de tous les tests.
+- **Équipe d'IA** : un cerveau parle et choisit le bon spécialiste. Chaque membre a sa place dans `app/src/main/assets/roles.json`, et on lui met l'IA qu'on veut (nom ou lien Hugging Face, format GGUF).
+- **Voix** : Cohere Transcribe 2 écoute, la voix du téléphone répond.
+- **Idées** : on partage une photo, une vidéo ou un lien vers l'appli, « Voir » décrit et range.
+- **Se modifie elle-même** : « mets le fond plus sombre », « ajoute un bouton… ». Chaque changement se garde, se coupe ou s'enlève. Si un changement bloque l'écran, l'appli repart sans.
+- **S'accorde au téléphone** : elle essaie plusieurs réglages (cœurs, puce graphique) et garde le plus rapide pour chaque IA.
+- **Test de vitesse** : l'ancien écran, dans Réglages.
 
-Le micro et la voix sont ceux du système. Moteur : llama.cpp de PrismML (MIT).
+## Ce que l'IA doit savoir du téléphone
+
+Root, KernelSU, Shizuku, puce Snapdragon : voir [`savoir.md`](app/src/main/assets/savoir.md). L'appli donne ce texte à l'IA quand la question en parle.
+
+## Dossiers
+
+- `web/` : l'écran. `python3 web/monte.py` l'assemble.
+- `app/` : la partie Android (moteur, micro, téléchargements).
+- `banc/` : les essais, écran et cerveau.
+
+Moteurs : llama.cpp de PrismML (MIT), transcribe.cpp (MIT).

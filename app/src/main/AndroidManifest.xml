@@ -1,20 +1,34 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <queries>
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
-    <application android:label="Test vitesse IA" android:theme="@style/T"
+    <application android:label="Mon IA" android:theme="@style/T"
         android:extractNativeLibs="true" android:largeHeap="true" android:allowBackup="false"
         android:networkSecurityConfig="@xml/net">
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
-        <activity android:name=".MainActivity" android:exported="true"
-            android:screenOrientation="portrait" android:configChanges="uiMode|keyboardHidden">
+        <activity android:name=".HubActivity" android:exported="true" android:theme="@style/Hub" android:launchMode="singleTask"
+            android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|keyboard|keyboardHidden|screenSize|smallestScreenSize|screenLayout|orientation|density|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter android:label="Garder l'idée">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/><data android:mimeType="video/*"/><data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter android:label="Garder les idées">
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/><data android:mimeType="video/*"/>
+            </intent-filter>
         </activity>
+        <activity android:name=".MainActivity" android:exported="false"
+            android:screenOrientation="portrait" android:configChanges="uiMode|keyboardHidden"/>
     </application>
 </manifest>

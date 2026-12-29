@@ -6,6 +6,7 @@ permissions: { contents: write }
 env:
   ANDROID_USER_HOME: /home/runner/signature
   TAG: prism-b10772-e8fd209
+  ECOUTE: fcdf11ce393741db1bf7a84c9d3b6d74c6684866
   SHA: 801efa3e7a7a236f739a6cb1326b1395370aa662fddb21ccde0925989b9d5d63
 jobs:
   apk:
@@ -52,6 +53,43 @@ jobs:
           if $NM -D --undefined-only vulkan/libggml-vulkan.so | grep -E '__ndk1|__cxa_throw|__gxx'; then echo "::error::module Vulkan incomplet"; exit 1; fi
           rm -rf src b vkh spv spvi
           ls -la vulkan
+      - name: Cache écoute et puce Adreno
+        id: mo
+        uses: actions/cache@v4
+        with: { path: moteurs, key: 'moteurs-${{ env.TAG }}-${{ env.ECOUTE }}-v1' }
+      - name: Compiler l'écoute (transcribe.cpp)
+        if: steps.mo.outputs.cache-hit != 'true'
+        run: |
+          set -euxo pipefail
+          sudo apt-get install -y -qq ninja-build || (sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build)
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* | sort -V | tail -1); mkdir -p moteurs
+          git init -q ec && (cd ec && git fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp $ECOUTE && git checkout -q FETCH_HEAD)
+          cmake -S ec -B ecb -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
+            -DCMAKE_BUILD_TYPE=Release -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16+i8mm -DGGML_LLAMAFILE=OFF
+          cmake --build ecb --target transcribe-cli
+          cp ecb/bin/transcribe-cli moteurs/libtranscribe_cli.so
+          $(find $NDK -name llvm-strip | head -1) moteurs/libtranscribe_cli.so; ls -la moteurs
+      - name: Compiler le module Adreno (OpenCL)
+        if: steps.mo.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -euxo pipefail
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* | sort -V | tail -1); T="-G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 -DCMAKE_BUILD_TYPE=Release"
+          git clone -q --depth 1 https://github.com/KhronosGroup/OpenCL-Headers clh
+          git clone -q --depth 1 https://github.com/KhronosGroup/OpenCL-ICD-Loader cll
+          cmake -S cll -B clb $T -DOPENCL_ICD_LOADER_HEADERS_DIR=$PWD/clh -DBUILD_TESTING=OFF && cmake --build clb
+          git clone -q --depth 1 --branch "$TAG" https://github.com/PrismML-Eng/llama.cpp srcl
+          cmake -S srcl -B bcl $T -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_OPENCL=ON -DGGML_OPENCL_EMBED_KERNELS=ON -DGGML_OPENCL_USE_ADRENO_KERNELS=ON \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--exclude-libs,libc++_static.a:libc++abi.a" -DCMAKE_MODULE_LINKER_FLAGS="-Wl,--exclude-libs,libc++_static.a:libc++abi.a" \
+            -DOpenCL_INCLUDE_DIR=$PWD/clh -DOpenCL_LIBRARY=$PWD/clb/libOpenCL.so -DPython3_EXECUTABLE=$(which python3)
+          cmake --build bcl --target ggml-opencl
+          find bcl -name 'libggml-opencl.so' -exec cp {} moteurs/ \;
+          $(find $NDK -name llvm-strip | head -1) moteurs/libggml-opencl.so
+          NM=$(find $NDK -name llvm-nm | head -1)
+          if $NM -D --undefined-only moteurs/libggml-opencl.so | grep -E '__ndk1|__cxa_throw|__gxx'; then rm moteurs/libggml-opencl.so; echo "::warning::module OpenCL incomplet, retiré"; fi
+          readelf -d moteurs/libggml-opencl.so | grep NEEDED
+          rm -rf srcl bcl cll clb clh ec ecb
       - name: Moteur Bonsai (PrismML)
         run: |
           set -euo pipefail
@@ -63,7 +101,8 @@ jobs:
           D=app/src/main/jniLibs/arm64-v8a; mkdir -p $D
           find moteur -name '*.so' -exec cp -L {} $D/ \;
           cp "$(find moteur -name llama-server -type f | head -1)" $D/libllama_server.so
-          cp vulkan/libggml-vulkan.so $D/
+          ls $D
+          cp vulkan/libggml-vulkan.so moteurs/*.so $D/
           # Chaque bibliothèque demandée doit être fournie ici ou par Android.
           for f in $D/*.so; do
             for n in $(readelf -d $f | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
@@ -79,10 +118,12 @@ jobs:
           $NM -D --defined-only $D/libggml-base.so | awk '{print $3}' | sort -u > /tmp/offre
           wc -l /tmp/veut; comm -23 /tmp/veut /tmp/offre | tee /tmp/manque
           [ ! -s /tmp/manque ] || { echo "::error::symboles absents du moteur"; exit 1; }
+      - name: Assembler l'écran
+        run: python3 web/monte.py && git diff --exit-code app/src/main/assets/index.html
       - run: gradle --no-daemon assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk TestVitesse.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk MonIA.apk
       - name: Publier
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release delete test --yes --cleanup-tag 2>/dev/null || true
-          gh release create test TestVitesse.apk --title "Test vitesse IA" --notes "APK de test pour Poco F8 Pro."
+          gh release create test MonIA.apk --title "Mon IA" --notes "APK pour Poco F8 Pro. S'installe par-dessus Test vitesse IA et garde les modèles déjà téléchargés."

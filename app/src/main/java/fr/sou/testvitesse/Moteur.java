@@ -21,7 +21,10 @@ import java.util.regex.Pattern;
 
 /** Lance llama-server en local. Accessible seulement depuis le téléphone, avec une clé aléatoire. */
 final class Moteur {
-    private static final int PORT = 18099;
+    private final int port;
+    private volatile HttpURLConnection flux;
+    Moteur() { this(18099); }
+    Moteur(int port) { this.port = port; }
     private final String cle = UUID.randomUUID().toString();
     private final StringBuilder journal = new StringBuilder();
     private volatile Process p;
@@ -30,13 +33,21 @@ final class Moteur {
     static final class Reponse { String texte; double motsSec, lectureSec, totalSec; int lus, ecrits; }
 
     void demarrer(String dossierLibs, File modele, File yeux, boolean gpu, File tmp) throws Exception {
+        demarrer(dossierLibs, modele, yeux, gpu ? "" : null, 6, tmp);
+    }
+
+    /** puce : null = processeur, "" = au choix du moteur, sinon le nom d'une puce graphique. */
+    void demarrer(String dossierLibs, File modele, File yeux, String puce, int fils, File tmp) throws Exception {
+        final boolean gpu = puce != null;
         arreter();
         synchronized (journal) { journal.setLength(0); }
         List<String> c = new ArrayList<>(Arrays.asList(
-            dossierLibs + "/libllama_server.so", "-m", modele.getPath(), "--mmproj", yeux.getPath(),
-            "-c", "4096", "-np", "1", "-t", "6", "--host", "127.0.0.1", "--port", "" + PORT, "--api-key", cle));
-        if (gpu) c.addAll(Arrays.asList("-ngl", "99"));
-        else c.addAll(Arrays.asList("--device", "none", "-ngl", "0", "--no-mmproj-offload"));
+            dossierLibs + "/libllama_server.so", "-m", modele.getPath(),
+            "-c", "8192", "-np", "1", "-t", "" + fils, "--host", "127.0.0.1", "--port", "" + port, "--api-key", cle, "--jinja"));
+        if (yeux != null) c.addAll(Arrays.asList("--mmproj", yeux.getPath()));
+        if (gpu) { c.addAll(Arrays.asList("-ngl", "99")); if (!puce.isEmpty()) c.addAll(Arrays.asList("--device", puce)); }
+        else c.addAll(Arrays.asList("--device", "none", "-ngl", "0"));
+        if (!gpu && yeux != null) c.add("--no-mmproj-offload");
         ProcessBuilder b = new ProcessBuilder(c).redirectErrorStream(true).directory(tmp);
         b.environment().put("LD_LIBRARY_PATH", dossierLibs + ":/vendor/lib64");
         b.environment().put("TMPDIR", tmp.getPath());
@@ -100,8 +111,59 @@ final class Moteur {
         return r;
     }
 
+    interface Suite { void texte(String tout); }
+
+    /** Discussion au fil de l'eau. Avec un schéma, la réponse est forcément un JSON valide. */
+    Reponse discuter(JSONArray messages, int max, double chaleur, JSONObject schema, Suite suite) throws Exception {
+        JSONObject corps = new JSONObject().put("messages", messages).put("max_tokens", max)
+            .put("temperature", chaleur).put("top_p", 0.9).put("top_k", 20).put("stream", true)
+            .put("cache_prompt", true)
+            .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
+        if (schema != null) corps.put("response_format", new JSONObject().put("type", "json_schema")
+            .put("json_schema", new JSONObject().put("name", "r").put("strict", true).put("schema", schema)));
+        long t0 = System.nanoTime();
+        HttpURLConnection h = ouvrir("/v1/chat/completions", 600000);
+        flux = h;
+        Reponse r = new Reponse();
+        StringBuilder tout = new StringBuilder();
+        try {
+            h.setDoOutput(true);
+            h.setRequestProperty("Content-Type", "application/json");
+            h.getOutputStream().write(corps.toString().getBytes(StandardCharsets.UTF_8));
+            if (h.getResponseCode() != 200) {
+                InputStream e = h.getErrorStream();
+                throw new IOException("Erreur moteur " + h.getResponseCode() + " : "
+                    + (e == null ? "" : new String(e.readAllBytes(), StandardCharsets.UTF_8)));
+            }
+            try (BufferedReader b = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+                String l;
+                while ((l = b.readLine()) != null) {
+                    if (!l.startsWith("data:")) continue;
+                    l = l.substring(5).trim();
+                    if (l.equals("[DONE]")) break;
+                    JSONObject j = new JSONObject(l), t = j.optJSONObject("timings");
+                    if (t != null) { r.motsSec = t.optDouble("predicted_per_second", 0); r.ecrits = t.optInt("predicted_n"); }
+                    JSONArray c = j.optJSONArray("choices");
+                    if (c == null || c.length() == 0) continue;
+                    JSONObject d = c.getJSONObject(0).optJSONObject("delta");
+                    if (d == null || d.isNull("content")) continue;
+                    String m = d.optString("content");
+                    if (m.isEmpty()) continue;
+                    tout.append(m);
+                    if (suite != null) suite.texte(tout.toString());
+                }
+            }
+        } finally { flux = null; h.disconnect(); }
+        r.texte = tout.toString().trim();
+        r.totalSec = (System.nanoTime() - t0) / 1e9;
+        return r;
+    }
+
+    /** Coupe la réponse en cours sans arrêter le moteur. */
+    void couper() { HttpURLConnection h = flux; if (h != null) new Thread(h::disconnect).start(); }
+
     private HttpURLConnection ouvrir(String chemin, int delai) throws IOException {
-        HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + PORT + chemin).openConnection();
+        HttpURLConnection h = (HttpURLConnection) new URL("http://127.0.0.1:" + port + chemin).openConnection();
         h.setConnectTimeout(2000); h.setReadTimeout(delai);
         h.setRequestProperty("Authorization", "Bearer " + cle);
         return h;

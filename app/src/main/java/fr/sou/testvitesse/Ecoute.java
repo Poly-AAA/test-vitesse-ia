@@ -1,0 +1,95 @@
+package fr.sou.testvitesse;
+
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
+
+/** Micro vers fichier WAV, puis transcription locale par transcribe.cpp. Rien ne sort du téléphone. */
+final class Ecoute {
+    interface Suivi { void niveau(double v); void fini(File wav, boolean parole); void erreur(String e); }
+    private static final int HZ = 16000;
+    private volatile Thread fil;
+    private volatile boolean garder;
+
+    /** auto : s'arrête tout seul après un silence qui suit de la parole. */
+    void commencer(File wav, boolean auto, Suivi s) {
+        arreter(false);
+        Thread t = new Thread(() -> enregistrer(wav, auto, s), "micro");
+        garder = true; fil = t; t.start();
+    }
+
+    /** garde = false : jette l'enregistrement. */
+    void arreter(boolean garde) { garder = garde; fil = null; }
+    boolean active() { return fil != null; }
+
+    @SuppressWarnings("MissingPermission")
+    private void enregistrer(File wav, boolean auto, Suivi s) {
+        Thread moi = Thread.currentThread();
+        AudioRecord r = null;
+        try {
+            int n = Math.max(4096, AudioRecord.getMinBufferSize(HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
+            r = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, n * 2);
+            if (r.getState() != AudioRecord.STATE_INITIALIZED) throw new IOException("Micro indisponible.");
+            r.startRecording();
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            short[] b = new short[800];                 // 50 ms
+            double bruit = 0.01; int parole = 0, silence = 0, total = 0;
+            while (fil == moi && total < 20 * 180) {    // 3 minutes au plus
+                int k = r.read(b, 0, b.length);
+                if (k <= 0) throw new IOException("Micro coupé.");
+                double q = 0;
+                ByteBuffer bb = ByteBuffer.allocate(k * 2).order(ByteOrder.LITTLE_ENDIAN);
+                for (int i = 0; i < k; i++) { double v = b[i] / 32768.0; q += v * v; bb.putShort(b[i]); }
+                q = Math.sqrt(q / k);
+                boolean voix = q > Math.max(0.012, bruit * 2.6);
+                if (!voix) bruit = bruit * 0.95 + q * 0.05;
+                if (voix) { parole++; silence = 0; } else silence++;
+                total++;
+                // Écoute continue : on ne garde qu'une demi-seconde avant la parole.
+                if (auto && parole < 3 && o.size() > HZ) { byte[] a = o.toByteArray(); o.reset(); o.write(a, a.length - HZ, HZ); }
+                o.write(bb.array());
+                if (auto && parole < 3) { total = 0; if (silence > 10) parole = 0; }
+                s.niveau(Math.min(1, q * 9));
+                if (auto && parole >= 3 && silence > 24) { fil = null; garder = true; }
+            }
+            if (fil == moi) fil = null;
+            if (!garder) return;
+            ecrire(wav, o.toByteArray());
+            s.fini(wav, parole >= 3);
+        } catch (Exception e) { if (fil == moi) fil = null; s.erreur(e.getMessage()); }
+        finally { if (r != null) { try { r.stop(); } catch (IllegalStateException deja) { /* pas démarré */ } r.release(); } }
+    }
+
+    private static void ecrire(File f, byte[] d) throws IOException {
+        ByteBuffer h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+        h.put("RIFF".getBytes()).putInt(36 + d.length).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)
+            .putInt(HZ).putInt(HZ * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(d.length);
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(h.array()); o.write(d); }
+    }
+
+    static String transcrire(String libs, File modele, File wav, File tmp) throws Exception {
+        File txt = new File(tmp, "entendu.txt"), log = new File(tmp, "ecoute.log");
+        txt.delete();
+        ProcessBuilder b = new ProcessBuilder(libs + "/libtranscribe_cli.so", "-m", modele.getPath(), "-l", "fr",
+            "--timestamps", "none", "--threads", "6", "--backend", "cpu", "-q", "-o", txt.getPath(), wav.getPath())
+            .redirectErrorStream(true).redirectOutput(log).directory(tmp);
+        b.environment().put("LD_LIBRARY_PATH", libs);
+        Process p = b.start();
+        if (!p.waitFor(120, TimeUnit.SECONDS)) { p.destroyForcibly(); throw new IOException("Transcription trop longue."); }
+        if (!txt.exists()) {
+            String l = new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8);
+            throw new IOException("Écoute ratée (code " + p.exitValue() + ") : " + l.substring(Math.max(0, l.length() - 400)));
+        }
+        return new String(Files.readAllBytes(txt.toPath()), StandardCharsets.UTF_8).trim();
+    }
+}

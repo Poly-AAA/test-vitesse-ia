@@ -1,0 +1,815 @@
+package fr.sou.testvitesse;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.view.WindowInsets;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** L'appli : l'écran est une page locale, ce fichier fait le vrai travail (IA, micro, voix, téléchargements). */
+public class HubActivity extends Activity {
+    private static final String SITE = "https://appli.local/";
+    private static final double TEMP_MAX = 43;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService travail = Executors.newSingleThreadExecutor(), reseau = Executors.newFixedThreadPool(3);
+    private final Moteur cerveau = new Moteur(18101), expert = new Moteur(18102);
+    private final Ecoute ecoute = new Ecoute();
+    private String chargeC, chargeE;
+    private WebView web;
+    private SharedPreferences prefs, anciens;
+    private DownloadManager dm;
+    private File dossier, fRoles;
+    private JSONArray roles;
+    private JSONObject consignes;
+    private Idees idees;
+    private TextToSpeech voix;
+    private volatile boolean voixPrete, vivante, continu, tri;
+    private volatile int tour, mien;     // un « stop » change de tour : tout travail d'un ancien tour s'arrête
+    private volatile int restePhrases;
+    private volatile String bitmapQuestion;
+    private final List<JSONObject> fil = new ArrayList<>();
+    private JSONObject attenteMicro;
+
+    // ------------------------------------------------------------------ départ
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("hub", MODE_PRIVATE);
+        anciens = getSharedPreferences("tests", MODE_PRIVATE);
+        dm = getSystemService(DownloadManager.class);
+        dossier = getExternalFilesDir("modeles");
+        fRoles = new File(getFilesDir(), "roles.json");
+        idees = new Idees(this);
+        try { consignes = new JSONObject(actif("consignes.json")); chargerRoles(); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+        voix = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { voix.setLanguage(Locale.FRANCE); voixPrete = true; } });
+        voix.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String i) { }
+            @Override public void onDone(String i) { phraseFinie(); }
+            @Override public void onError(String i) { phraseFinie(); }
+        });
+        construire();
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::retour);
+        recevoir(getIntent());
+    }
+
+    private String actif(String nom) throws IOException {
+        try (InputStream i = getAssets().open(nom)) { return new String(i.readAllBytes(), StandardCharsets.UTF_8); }
+    }
+
+    /** Les rôles livrés avec l'appli, plus les choix et les membres ajoutés par l'utilisateur. */
+    private void chargerRoles() throws Exception {
+        roles = new JSONArray(actif("roles.json"));
+        JSONObject perso = fRoles.exists() ? new JSONObject(Idees.texte(fRoles)) : new JSONObject();
+        JSONArray plus = perso.optJSONArray("ajoutes");
+        for (int i = 0; plus != null && i < plus.length(); i++) roles.put(plus.getJSONObject(i));
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject r = roles.getJSONObject(i), c = perso.optJSONObject(r.getString("id"));
+            if (c != null && c.has("modele")) r.put("modele", c.get("modele"));
+            else if (r.optJSONArray("conseils") != null) r.put("modele", new JSONObject(r.getJSONArray("conseils").getJSONObject(0).toString()));
+            if (c != null && c.has("consigne")) r.put("consigne", c.get("consigne"));
+        }
+    }
+
+    private synchronized void garderRoles() throws Exception {
+        JSONObject p = new JSONObject(); JSONArray plus = new JSONArray();
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject r = roles.getJSONObject(i), c = new JSONObject();
+            if (r.has("modele")) c.put("modele", r.get("modele"));
+            if (r.has("consigne")) c.put("consigne", r.get("consigne"));
+            p.put(r.getString("id"), c);
+            if (r.optBoolean("ajoute")) plus.put(r);
+        }
+        Idees.ecrire(fRoles, p.put("ajoutes", plus).toString());
+    }
+
+    private JSONObject role(String id) {
+        for (int i = 0; i < roles.length(); i++) if (roles.optJSONObject(i).optString("id").equals(id)) return roles.optJSONObject(i);
+        return null;
+    }
+
+    private void construire() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        web.getSettings().setTextZoom(100);
+        web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void dire(String s) { ui.post(() -> { try { ordre(new JSONObject(s)); } catch (Exception e) { erreur(e); } }); }
+        }, "Pont");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) {
+                android.util.Log.i("page", m.message() + " l." + m.lineNumber()); return true;
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith(SITE); }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return servir(r.getUrl()); }
+        });
+        FrameLayout f = new FrameLayout(this);
+        f.addView(web);
+        f.setOnApplyWindowInsetsListener((v, i) -> {
+            Insets s = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(s.left, s.top, s.right, s.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        setContentView(f);
+        ouvrirPage(false);
+    }
+
+    /** Si une modification faite par l'IA empêche l'écran de démarrer, on repart sans elles. */
+    private void ouvrirPage(boolean secours) {
+        vivante = false;
+        web.loadUrl(SITE + "index.html" + (secours ? "?secours" : ""));
+        if (!secours) ui.postDelayed(() -> { if (!vivante && !isDestroyed()) ouvrirPage(true); }, 9000);
+    }
+
+    private WebResourceResponse servir(Uri u) {
+        Map<String, String> h = new HashMap<>();
+        // La page, même modifiée par une IA, ne peut rien envoyer sur internet.
+        h.put("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'");
+        h.put("Cache-Control", "no-store");
+        try {
+            if ("appli.local".equals(u.getHost())) {
+                String p = u.getPath() == null ? "" : u.getPath();
+                if (p.equals("/index.html")) return new WebResourceResponse("text/html", "utf-8", 200, "OK", h, getAssets().open("index.html"));
+                if (p.matches("/idees/\\d+\\.jpg")) return new WebResourceResponse("image/jpeg", null, 200, "OK", h, new FileInputStream(new File(idees.dossier, p.substring(7))));
+            }
+        } catch (IOException absent) { /* 404 */ }
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Absent", h, new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static JSONObject j(Object... kv) {
+        JSONObject o = new JSONObject();
+        try { for (int i = 0; i < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]); } catch (JSONException e) { throw new IllegalArgumentException(e); }
+        return o;
+    }
+    private void envoyer(JSONObject o) {
+        String s = o.toString().replace("\u2028", " ").replace("\u2029", " ");
+        ui.post(() -> { if (!isDestroyed()) web.evaluateJavascript("window.__pont&&__pont(" + s + ")", null); });
+    }
+    private void erreur(Exception e) { envoyer(j("e", "erreur", "t", e.getMessage() == null ? e.toString() : e.getMessage())); }
+
+    // ------------------------------------------------------------------ ordres venus de l'écran
+
+    private void ordre(JSONObject o) throws Exception {
+        switch (o.getString("a")) {
+            case "pret": vivante = true; envoyer(j("e", "idees", "l", idees.liste())); etat(); if (enAttente != null) { Intent i = enAttente; enAttente = null; recevoir(i); } trier(); break;
+            case "etat": etat(); break;
+            case "ecoute": ecouter(o); break;
+            case "finEcoute": ecoute.arreter(true); break;
+            case "stop": toutStopper(); break;
+            case "ecrire": poser(o); break;
+            case "chercher": enReseau(() -> {
+                String q = o.getString("q"), n = Depot.nom(q);
+                if (n != null) envoyer(Depot.fichiers(n, o.optBoolean("voix")).put("e", "fichiers"));
+                else envoyer(j("e", "resultats", "q", q, "l", Depot.chercher(q)));
+            }, "recherche"); break;
+            case "fichiers": enReseau(() -> envoyer(Depot.fichiers(o.getString("repo"), o.optBoolean("voix")).put("e", "fichiers")), "recherche"); break;
+            case "choisir": choisir(o); break;
+            case "telecharger": telecharger(role(o.getString("role"))); break;
+            case "enlever": enlever(role(o.getString("role"))); break;
+            case "accorder": { String id = o.getString("role"); toutStopper(); envoyer(j("e", "pense")); auTravail(() -> {
+                try { accorder(role(id)); } catch (Exception e) { if (!coupe()) { erreur(e); envoyer(j("e", "pause")); } } }); break; }
+            case "consigne": role(o.getString("role")).put("consigne", o.getString("t")); garderRoles(); break;
+            case "membre": roles.put(j("id", "m" + System.currentTimeMillis(), "nom", o.getString("nom"), "sert", o.getString("quand"), "quand", o.getString("quand"),
+                "consigne", "Tu es le spécialiste suivant : " + o.getString("quand") + ". Réponds en français, concrètement.", "moteur", "chat", "ajoute", true)); garderRoles(); etat(); break;
+            case "retirerMembre": retirerMembre(o.getString("role")); break;
+            case "ajouter": startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Math.min(50, MediaStore.getPickImagesMaxLimit())), 1); break;
+            case "joindre": startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 2); break;
+            case "detacher": bitmapQuestion = null; break;
+            case "changerIdee": idees.changer(o.getLong("id"), o); break;
+            case "supprimerIdee": confirmer("Supprimer cette idée ?", () -> { idees.supprimer(o.getLong("id")); envoyer(j("e", "enlevee", "id", o.getLong("id"))); }); break;
+            case "trier": trier(); break;
+            case "ouvrir": { Uri u = Uri.parse(o.getString("u")); if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) startActivity(new Intent(Intent.ACTION_VIEW, u)); break; }
+            case "copier": getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("IA", o.getString("t"))); break;
+            case "vibre": vibrer(o.getJSONArray("m")); break;
+            case "test": cerveau.arreter(); expert.arreter(); chargeC = chargeE = null; startActivity(new Intent(this, MainActivity.class)); break;
+            case "recharger": ouvrirPage(false); break;
+            case "oublier": synchronized (fil) { fil.clear(); } break;
+            default: throw new IllegalArgumentException("Ordre inconnu : " + o.getString("a"));
+        }
+    }
+
+    private void vibrer(JSONArray m) {
+        android.os.Vibrator v = getSystemService(android.os.Vibrator.class);
+        long[] t = new long[m.length() + 1];
+        for (int i = 0; i < m.length(); i++) t[i + 1] = Math.min(400, m.optLong(i));
+        v.vibrate(android.os.VibrationEffect.createWaveform(t, -1));
+    }
+
+    private boolean coupe() { return mien != tour; }
+    /** Une seule IA travaille à la fois. */
+    private void auTravail(Runnable r) { final int t = tour; travail.execute(() -> { mien = t; if (t == tour) r.run(); }); }
+
+    private interface Tache { void faire() throws Exception; }
+    private void enReseau(Tache t, String quoi) {
+        reseau.execute(() -> { try { t.faire(); } catch (Exception e) {
+            boolean coupe = e instanceof java.net.UnknownHostException || e instanceof java.net.SocketTimeoutException;
+            envoyer(j("e", "rate", "quoi", quoi, "t", coupe ? "Pas de réseau." : String.valueOf(e.getMessage())));
+        } });
+    }
+    private void confirmer(String q, Tache t) {
+        new AlertDialog.Builder(this).setMessage(q).setNegativeButton("Non", null)
+            .setPositiveButton("Oui", (d, w) -> { try { t.faire(); } catch (Exception e) { erreur(e); } }).show();
+    }
+
+    // ------------------------------------------------------------------ modèles
+
+    private static String local(String repo, String f) { return repo.replace('/', '_') + "__" + f.replace('/', '_'); }
+    private List<String> pieces(JSONObject m) {
+        List<String> l = new ArrayList<>();
+        if (m == null || m.optString("fichier").isEmpty()) return l;
+        l.add(m.optString("fichier"));
+        if (!m.isNull("yeux") && !m.optString("yeux").isEmpty()) l.add(m.optString("yeux"));
+        return l;
+    }
+    private boolean fini(String n) { return (prefs.getBoolean("ok:" + n, false) || anciens.getBoolean("ok:" + n, false)) && new File(dossier, n).exists(); }
+    private boolean pret(JSONObject r) {
+        JSONObject m = r == null ? null : r.optJSONObject("modele");
+        List<String> p = pieces(m);
+        if (p.isEmpty()) return false;
+        for (String f : p) if (!fini(local(m.optString("repo"), f))) return false;
+        return true;
+    }
+
+    private JSONObject statut(JSONObject r) {
+        JSONObject m = r.optJSONObject("modele");
+        String mo = r.optString("moteur");
+        if (!mo.equals("chat") && !mo.equals("voix")) return j("etat", mo);
+        if (pret(r)) {
+            double go = 0;
+            for (String f : pieces(m)) go += new File(dossier, local(m.optString("repo"), f)).length() / 1e9;
+            return j("etat", "pret", "go", go);
+        }
+        double fait = 0, total = 0; boolean cours = false, rate = false, attend = false;
+        for (String f : pieces(m)) {
+            String n = local(m.optString("repo"), f);
+            if (fini(n)) { fait += new File(dossier, n).length() / 1e9; continue; }
+            long id = prefs.getLong("dl:" + n, -1);
+            if (id < 0) continue;
+            try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+                if (c == null || !c.moveToFirst()) { rate = true; continue; }
+                int s = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                fait += Math.max(0, c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))) / 1e9;
+                total += Math.max(0, c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))) / 1e9;
+                if (s == DownloadManager.STATUS_SUCCESSFUL) prefs.edit().putBoolean("ok:" + n, true).apply();
+                else if (s == DownloadManager.STATUS_FAILED) rate = true;
+                else { cours = true; attend |= s == DownloadManager.STATUS_PAUSED; }
+            }
+        }
+        if (pret(r)) return j("etat", "pret", "go", fait);
+        return j("etat", rate ? "rate" : cours ? attend ? "attend" : "charge" : "absent", "fait", fait, "go", m == null ? 0 : Math.max(total, m.optDouble("go", 0)));
+    }
+
+    private void etat() {
+        JSONArray l = new JSONArray();
+        try {
+            for (int i = 0; i < roles.length(); i++) {
+                JSONObject r = new JSONObject(roles.getJSONObject(i).toString());
+                JSONObject m = r.optJSONObject("modele");
+                if (m != null) { JSONObject a = accord(m.optString("repo") + "/" + m.optString("fichier")); if (a.has("vit")) r.put("accord", a); }
+                l.put(r.put("s", statut(r)));
+            }
+        } catch (JSONException e) { erreur(e); return; }
+        envoyer(j("e", "etat", "roles", l, "libre", dossier.getUsableSpace() / 1e9, "temp", temperature()));
+    }
+
+    private void choisir(JSONObject o) throws Exception {
+        JSONObject r = role(o.getString("role"));
+        r.put("modele", j("nom", o.getString("nom"), "repo", o.getString("repo"), "fichier", o.optString("fichier"), "yeux", o.isNull("yeux") ? "" : o.optString("yeux"), "go", o.optDouble("go", 0)));
+        garderRoles();
+        if (o.optBoolean("prendre", true)) telecharger(r); else etat();
+    }
+
+    private void telecharger(JSONObject r) {
+        if (pret(r)) { etat(); return; }
+        enReseau(() -> {
+            JSONObject m = r.getJSONObject("modele");
+            boolean aVoix = r.optString("moteur").equals("voix");
+            if (m.optString("fichier").isEmpty() || !m.has("go")) {     // on demande au dépôt quel fichier prendre
+                JSONObject f = Depot.fichiers(m.getString("repo"), aVoix);
+                if (m.optString("fichier").isEmpty()) {
+                    m.put("fichier", f.getJSONObject("choix").getString("f"));
+                    if (!f.isNull("yeux")) m.put("yeux", f.getJSONObject("yeux").getString("f"));
+                    m.put("go", f.getJSONObject("choix").getDouble("go") + (f.isNull("yeux") ? 0 : f.getJSONObject("yeux").getDouble("go")));
+                }
+                garderRoles();
+            }
+            double go = m.optDouble("go", 3.2);
+            if (go > 8) throw new IOException(String.format(Locale.FRANCE, "Trop gros pour ce téléphone (%.1f Go). Prends moins de 7 Go.", go));
+            if (dossier.getUsableSpace() / 1e9 < go + 2) throw new IOException(String.format(Locale.FRANCE, "Pas assez de place : il faut %.0f Go libres.", Math.ceil(go + 2)));
+            for (String f : pieces(m)) {
+                String n = local(m.getString("repo"), f);
+                if (fini(n)) continue;
+                long id = prefs.getLong("dl:" + n, -1);
+                if (id >= 0) { if (enCours(id)) continue; dm.remove(id); }
+                new File(dossier, n).delete();
+                id = dm.enqueue(new DownloadManager.Request(Uri.parse(Depot.HF + m.getString("repo") + "/resolve/main/" + Uri.encode(f, "/")))
+                    .setTitle(r.getString("nom") + " · " + m.optString("nom")).setAllowedOverMetered(true)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                    .setDestinationUri(Uri.fromFile(new File(dossier, n))));
+                prefs.edit().putLong("dl:" + n, id).remove("ok:" + n).apply();
+            }
+            ui.post(this::etat);
+        }, "telechargement");
+    }
+    private boolean enCours(long id) {
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+            return c != null && c.moveToFirst() && (c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                & (DownloadManager.STATUS_PENDING | DownloadManager.STATUS_RUNNING | DownloadManager.STATUS_PAUSED)) != 0;
+        }
+    }
+
+    private void enlever(JSONObject r) {
+        JSONObject m = r.optJSONObject("modele");
+        if (m == null) return;
+        String autre = "";
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject x = roles.optJSONObject(i), y = x.optJSONObject("modele");
+            if (x != r && y != null && y.optString("repo").equals(m.optString("repo")) && y.optString("fichier").equals(m.optString("fichier"))) autre = x.optString("nom");
+        }
+        confirmer("Effacer " + m.optString("nom") + " du téléphone ?" + (autre.isEmpty() ? "" : " « " + autre + " » s'en sert aussi."), () -> {
+            cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
+            for (String f : pieces(m)) {
+                String n = local(m.optString("repo"), f);
+                long id = prefs.getLong("dl:" + n, -1);
+                if (id >= 0) dm.remove(id);
+                new File(dossier, n).delete();
+                prefs.edit().remove("dl:" + n).remove("ok:" + n).apply();
+                anciens.edit().remove("ok:" + n).remove("dl:" + n).apply();
+            }
+            etat();
+        });
+    }
+
+    private void retirerMembre(String id) {
+        JSONObject r = role(id);
+        if (r == null || !r.optBoolean("ajoute")) return;
+        confirmer("Retirer « " + r.optString("nom") + " » de l'équipe ? Son IA reste sur le téléphone.", () -> {
+            for (int i = 0; i < roles.length(); i++) if (roles.getJSONObject(i) == r) { roles.remove(i); break; }
+            garderRoles(); envoyer(j("e", "membreRetire")); etat();
+        });
+    }
+
+    // ------------------------------------------------------------------ faire tourner une IA
+
+    /** Le cerveau reste en mémoire ; un seul spécialiste à la fois à côté. */
+    private Moteur charger(JSONObject r) throws Exception {
+        if (temperature() > TEMP_MAX - 1) throw new IOException("Téléphone trop chaud, laisse-le refroidir un peu.");
+        JSONObject m = r.getJSONObject("modele");
+        String cle = m.getString("repo") + "/" + m.getString("fichier");
+        if (cle.equals(chargeC) && cerveau.actif()) return cerveau;
+        if (cle.equals(chargeE) && expert.actif()) return expert;
+        boolean c = r.getString("id").equals("cerveau");
+        File f = new File(dossier, local(m.getString("repo"), m.getString("fichier")));
+        String y = m.isNull("yeux") ? "" : m.optString("yeux");
+        File fy = y.isEmpty() ? null : new File(dossier, local(m.getString("repo"), y));
+        if (c) { cerveau.arreter(); chargeC = null; } else { expert.arreter(); chargeE = null; }
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(mi);
+        if (mi.availMem < f.length() * 1.35 + 1.2e9) { if (c) { expert.arreter(); chargeE = null; } else { cerveau.arreter(); chargeC = null; } }
+        envoyer(j("e", "charge", "nom", r.getString("nom")));
+        File tmp = new File(getCacheDir(), c ? "c" : "x"); tmp.mkdirs();
+        Moteur q = c ? cerveau : expert;
+        JSONObject a = accord(cle);
+        try { q.demarrer(getApplicationInfo().nativeLibraryDir, f, fy, a.isNull("puce") ? null : a.optString("puce"), a.optInt("fils", 6), tmp); }
+        catch (Exception e) {
+            String l = q.journal();
+            throw new IOException(m.optString("nom") + " ne démarre pas : " + e.getMessage() + "\n" + l.substring(Math.max(0, l.length() - 500)));
+        }
+        if (c) chargeC = cle; else chargeE = cle;
+        return q;
+    }
+
+    private static JSONObject schema(Object... kv) throws JSONException {
+        JSONObject p = new JSONObject(); JSONArray q = new JSONArray();
+        for (int i = 0; i < kv.length; i += 2) { p.put((String) kv[i], kv[i + 1]); q.put(kv[i]); }
+        return j("type", "object", "properties", p, "required", q, "additionalProperties", false);
+    }
+    private JSONObject remplir(Moteur m, String consigne, Object message, JSONObject schema, int max) throws Exception {
+        JSONArray a = new JSONArray().put(j("role", "system", "content", consigne)).put(j("role", "user", "content", message));
+        String s = m.discuter(a, max, 0.1, schema, null).texte;
+        if (coupe()) throw new Coupe();
+        int i = s.indexOf('{'), k = s.lastIndexOf('}');
+        if (i < 0 || k < i) throw new IOException("L'IA n'a pas répondu dans le bon format.");
+        return new JSONObject(s.substring(i, k + 1));
+    }
+    private static final class Coupe extends IOException { }
+    private static final JSONObject TXT = j("type", "string"), NB = j("type", "integer");
+
+    /** Choisit le membre. Même méthode que le banc d'essai (banc/essai.py). */
+    private String aiguiller(Moteur m, String t) throws Exception {
+        StringBuilder s = new StringBuilder(); JSONArray ids = new JSONArray();
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject r = roles.getJSONObject(i);
+            if (!r.has("quand")) continue;
+            s.append("- ").append(r.getString("id")).append(" : ").append(r.getString("quand")).append('\n');
+            ids.put(r.getString("id"));
+        }
+        ids.put("tache").put("idee").put("modifier").put("accorder");
+        return remplir(m, consignes.getString("aiguillage").replace("{membres}", s.toString().trim()), "Message : " + t,
+            schema("membre", j("type", "string", "enum", ids)), 30).getString("membre");
+    }
+
+    // ------------------------------------------------------------------ conversation
+
+    private void poser(JSONObject o) {
+        String t = o.optString("t").trim();
+        if (t.isEmpty()) return;
+        toutStopper(); continu = o.optBoolean("continu"); parle = o.optBoolean("parle", true);
+        final String image = bitmapQuestion; bitmapQuestion = null;
+        envoyer(j("e", "toi", "t", t));
+        auTravail(() -> {
+            try { repondre(t, o, image); }
+            catch (Exception e) { if (!coupe()) { continu = false; erreur(e); envoyer(j("e", "pause")); } }
+        });
+    }
+
+    private void repondre(String t, JSONObject o, String image) throws Exception {
+        envoyer(j("e", "pense"));
+        JSONObject c = role("cerveau");
+        String qui = o.optString("role");
+        String b = t.toLowerCase(Locale.FRANCE);
+        if (qui.isEmpty() && (b.startsWith("mode libre") || b.contains("sans censure"))) qui = "libre";
+        if (qui.isEmpty() && image != null) qui = pret(role("voir")) ? "voir" : "cerveau";
+        if (!pret(c) && qui.isEmpty()) throw new IOException("Il me faut un cerveau. Ouvre IA, Cerveau, puis Télécharger.");
+        if (qui.isEmpty()) qui = aiguiller(charger(c), t);
+        if (coupe()) throw new Coupe();
+
+        if (qui.equals("tache")) {
+            JSONObject a = remplir(charger(c), consignes.getString("tache"), "Message : " + t, schema("titre", TXT, "jour", NB, "heure", NB), 80);
+            envoyer(a.put("e", "tache")); dire("C'est noté : " + a.optString("titre") + ".", "cerveau"); return;
+        }
+        if (qui.equals("idee")) {
+            JSONObject a = remplir(charger(c), consignes.getString("idee").replace("{cats}", idees.categories()), "Idée : " + t, schema("nom", TXT, "categorie", TXT, "description", TXT), 200);
+            envoyer(j("e", "idee", "i", idees.ajouter(a.optString("nom"), a.optString("categorie"), t, "", null)));
+            dire("Gardée dans " + a.optString("categorie") + " : " + a.optString("nom") + ".", "cerveau"); return;
+        }
+        if (qui.equals("accorder")) { accorder(null); return; }
+        if (qui.equals("modifier")) { modifier(t, o.optString("reglages", "{}")); return; }
+
+        JSONObject r = role(qui);
+        if (r == null || !pret(r)) {
+            if (r != null) envoyer(j("e", "manque", "role", qui, "nom", r.optString("nom")));
+            if (!pret(c)) throw new IOException("« " + (r == null ? qui : r.optString("nom")) + " » n'a pas encore d'IA. Ouvre IA pour la télécharger.");
+            if (o.optString("role").equals(qui) && !qui.isEmpty() || qui.equals("libre"))
+                throw new IOException("« " + r.optString("nom") + " » n'a pas encore d'IA. Ouvre IA pour la télécharger.");
+            r = c;
+        }
+        Moteur m;
+        if (r.getString("id").equals("traduire")) {
+            JSONObject a = pret(c) ? remplir(charger(c), consignes.getString("traduire"), "Message : " + t, schema("langue", TXT, "texte", TXT), 600) : j("langue", "English", "texte", t);
+            m = charger(r);
+            JSONArray l = new JSONArray().put(j("role", "user", "content", consignes.getString("traduction").replace("{langue}", a.optString("langue")).replace("{texte}", a.optString("texte"))));
+            parole(m, l, r, t, 900, 0.3);
+            return;
+        }
+        m = charger(r);
+        JSONArray l = new JSONArray();
+        String s = consignes.getString("cerveau") + "\n" + consignes.getString("caractere").replace("{h}", "" + o.optInt("humour", 50)).replace("{f}", "" + o.optInt("franchise", 90))
+            + "\nNous sommes le " + new SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.FRANCE).format(new Date()) + ".";
+        if (!r.optString("consigne").isEmpty()) s = r.optString("consigne") + "\nParle français, tutoie. N'invente ni chiffre ni prix : dis quand c'est une estimation."
+            + (r == c ? "\n" + s : "");
+        // Ce que l'appli sait du téléphone, donné seulement quand la question en parle.
+        if (b.matches("(?s).*(\\broot|kernel ?su|shizuku|débogage|debogage|bootloader|termux|snapdragon|adreno|hexagon|\\bnpu\\b|\\bgpu\\b|\\bpuce\\b|vulkan|opencl).*")) s += "\n\n" + actif("savoir.md");
+        if (!o.optString("contexte").isEmpty()) s += "\n\nCe que tu sais de lui :\n" + o.optString("contexte");
+        l.put(j("role", "system", "content", s));
+        synchronized (fil) { for (int i = Math.max(0, fil.size() - 6); i < fil.size(); i++) l.put(fil.get(i)); }
+        Object q = t;
+        if (image != null) q = new JSONArray().put(j("type", "image_url", "image_url", j("url", "data:image/jpeg;base64," + image))).put(j("type", "text", "text", t));
+        l.put(j("role", "user", "content", q));
+        parole(m, l, r, t, r == c ? 350 : 1600, r == c ? 0.6 : 0.4);
+    }
+
+    /** Affiche au fil de l'eau et lit chaque phrase dès qu'elle est finie. */
+    private void parole(Moteur m, JSONArray l, JSONObject r, String question, int max, double chaleur) throws Exception {
+        final int[] lu = {0};
+        final long[] der = {0};
+        final boolean code = r.optString("id").equals("coder");
+        restePhrases = 1;                                    // retenu jusqu'à la fin du texte
+        String nom = r.optString("nom");
+        Moteur.Reponse x = m.discuter(l, max, chaleur, null, tout -> {
+            if (coupe()) return;
+            long t = System.nanoTime();
+            if (t - der[0] > 60e6) { der[0] = t; envoyer(j("e", "mot", "t", tout, "qui", nom)); }
+            if (code) return;
+            for (int i = Math.max(lu[0] + 25, 0); i < tout.length() - 1; i++)
+                if (".!?\n".indexOf(tout.charAt(i)) >= 0 && Character.isWhitespace(tout.charAt(i + 1))) { lire(tout.substring(lu[0], i + 1)); lu[0] = i + 1; i = lu[0] + 25; }
+        });
+        if (coupe()) throw new Coupe();
+        if (x.texte.isEmpty()) throw new IOException(r.optString("nom") + " n'a rien répondu.");
+        synchronized (fil) { fil.add(j("role", "user", "content", question)); fil.add(j("role", "assistant", "content", x.texte.length() > 1500 ? x.texte.substring(0, 1500) : x.texte)); while (fil.size() > 12) fil.remove(0); }
+        envoyer(j("e", "fin", "t", x.texte, "qui", nom, "sec", x.totalSec, "vit", x.motsSec));
+        if (code) lire("C'est prêt, le code est à l'écran."); else if (lu[0] < x.texte.length()) lire(x.texte.substring(lu[0]));
+        phraseFinie();
+    }
+
+    private void dire(String t, String qui) {
+        restePhrases = 1;
+        envoyer(j("e", "fin", "t", t, "qui", role(qui).optString("nom"), "sec", 0, "vit", 0));
+        lire(t); phraseFinie();
+    }
+
+    private volatile boolean parle = true;
+    private void lire(String s) {
+        s = s.replaceAll("[*_#`>|]", "").trim();
+        if (!parle || !voixPrete || s.isEmpty() || coupe()) return;
+        synchronized (this) { restePhrases++; }
+        if (voix.speak(s, TextToSpeech.QUEUE_ADD, null, "p" + System.nanoTime()) != TextToSpeech.SUCCESS) phraseFinie();
+    }
+    private void phraseFinie() {
+        synchronized (this) { if (restePhrases <= 0 || --restePhrases > 0) return; }
+        envoyer(j("e", "pause"));
+        if (!continu) ui.post(this::trier);
+        if (continu) ui.post(() -> { if (continu && attenteMicro != null) try { ecouter(attenteMicro); } catch (Exception e) { erreur(e); } });
+    }
+
+    private void toutStopper() {
+        tri = false;
+        tour++; continu = false; restePhrases = 0;
+        ecoute.arreter(false); voix.stop(); cerveau.couper(); expert.couper();
+    }
+
+    /** L'IA change l'appli : réglages, style ou petit bout de programme, que l'utilisateur garde ou enlève. */
+    private void modifier(String t, String reglages) throws Exception {
+        JSONObject r = pret(role("coder")) ? role("coder") : role("cerveau");
+        JSONObject n = j("type", "integer", "minimum", 0, "maximum", 100), p = new JSONObject();
+        for (String k : new String[]{"taille", "fil", "glitch", "sombre", "humour", "franchise", "son", "vibre", "tele", "parle"}) p.put(k, n);
+        JSONObject a = remplir(charger(r), consignes.getString("modifier").replace("{S}", reglages), "Demande : " + t,
+            schema("nom", TXT, "reglages", j("type", "object", "properties", p, "additionalProperties", false), "css", TXT, "js", TXT), 1200);
+        envoyer(a.put("e", "module").put("demande", t));
+        envoyer(j("e", "pause"));
+    }
+
+    // ------------------------------------------------------------------ réglage automatique pour ce téléphone
+
+    private JSONObject accord(String cle) {
+        try { return new JSONObject(prefs.getString("accord:" + cle, "{\"puce\":null,\"fils\":6}")); }
+        catch (JSONException e) { return j("puce", JSONObject.NULL, "fils", 6); }
+    }
+
+    /** Essaie plusieurs réglages sur ce téléphone et garde le plus rapide. r null : toute l'équipe installée. */
+    private void accorder(JSONObject r) throws Exception {
+        List<JSONObject> l = new ArrayList<>(); List<String> vus = new ArrayList<>();
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject x = roles.getJSONObject(i);
+            if (r != null && x != r || !x.optString("moteur").equals("chat") || !pret(x)) continue;
+            String k = x.getJSONObject("modele").getString("repo") + "/" + x.getJSONObject("modele").getString("fichier");
+            if (!vus.contains(k)) { vus.add(k); l.add(x); }
+        }
+        if (l.isEmpty()) throw new IOException("Aucune IA installée à régler.");
+        String libs = getApplicationInfo().nativeLibraryDir;
+        cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
+        StringBuilder bilan = new StringBuilder("Réglage pour ce téléphone\n");
+        File tmp = new File(getCacheDir(), "x"); tmp.mkdirs();
+        List<Object[]> essais = new ArrayList<>();
+        for (int f : new int[]{2, 4, 6, 8}) essais.add(new Object[]{null, f});
+        if (new File(libs, "libggml-opencl.so").exists()) essais.add(new Object[]{"GPUOpenCL", 4});
+        for (int n = 0; n < l.size(); n++) {
+            JSONObject m = l.get(n).getJSONObject("modele");
+            String cle = vus.get(n), y = m.isNull("yeux") ? "" : m.optString("yeux");
+            File f = new File(dossier, local(m.getString("repo"), m.getString("fichier"))), fy = y.isEmpty() ? null : new File(dossier, local(m.getString("repo"), y));
+            double top = 0; Object[] choix = null;
+            bilan.append("\n").append(m.optString("nom")).append('\n');
+            for (Object[] e : essais) {
+                if (coupe()) throw new Coupe();
+                if (temperature() > TEMP_MAX - 3) { bilan.append("Arrêté : téléphone chaud.\n"); break; }
+                String nom = e[0] == null ? "processeur, " + e[1] + " cœurs" : "puce graphique";
+                envoyer(j("e", "pas", "t", m.optString("nom") + "\n" + nom));
+                try {
+                    expert.demarrer(libs, f, fy, (String) e[0], (Integer) e[1], tmp);
+                    JSONArray q = new JSONArray().put(j("role", "user", "content", "Explique en français comment marche une enceinte."));
+                    expert.discuter(q, 24, 0, null, null);                       // tour de chauffe
+                    Moteur.Reponse a = expert.discuter(q, 72, 0, null, null);
+                    boolean lisible = a.texte.length() > 80 && a.texte.toLowerCase(Locale.FRANCE).matches("(?s).*(son|enceinte|membrane|haut-parleur|vibr).*");
+                    bilan.append(String.format(Locale.FRANCE, "%s : %.1f tokens par seconde%s\n", nom, a.motsSec, lisible ? "" : ", mais réponse abîmée"));
+                    if (lisible && a.motsSec > top * 1.03) { top = a.motsSec; choix = e; }
+                } catch (Coupe c) { throw c; }
+                catch (Exception x) { if (coupe()) throw new Coupe(); bilan.append(nom).append(" : ne marche pas\n"); }
+                finally { expert.arreter(); chargeE = null; }
+            }
+            if (choix != null) {
+                prefs.edit().putString("accord:" + cle, j("puce", choix[0] == null ? JSONObject.NULL : choix[0], "fils", choix[1], "vit", top).toString()).apply();
+                bilan.append("Gardé : ").append(choix[0] == null ? "processeur, " + choix[1] + " cœurs" : "puce graphique").append('\n');
+            }
+        }
+        envoyer(j("e", "fin", "t", bilan.toString().trim(), "qui", "Réglage", "sec", 0, "vit", 0));
+        restePhrases = 1; lire("Réglage fini. J'ai gardé le plus rapide pour ton téléphone."); phraseFinie();
+    }
+
+    // ------------------------------------------------------------------ micro
+
+    private void ecouter(JSONObject o) throws Exception {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            envoyer(j("e", "pause")); requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 5); return;
+        }
+        JSONObject r = role("ecouter");
+        if (!pret(r)) { envoyer(j("e", "manque", "role", "ecouter", "nom", "Écouter")); envoyer(j("e", "pause")); return; }
+        toutStopper();
+        attenteMicro = o;
+        boolean auto = o.optBoolean("continu");
+        envoyer(j("e", "ecoute"));
+        ecoute.commencer(new File(getCacheDir(), "dit.wav"), auto, new Ecoute.Suivi() {
+            @Override public void niveau(double v) { envoyer(j("e", "niveau", "v", v)); }
+            @Override public void erreur(String e) { HubActivity.this.erreur(new IOException(e)); envoyer(j("e", "pause")); }
+            @Override public void fini(File w, boolean parole) {
+                if (!parole) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
+                envoyer(j("e", "pense"));
+                auTravail(() -> {
+                    try {
+                        JSONObject m = role("ecouter").getJSONObject("modele");
+                        String t = Ecoute.transcrire(getApplicationInfo().nativeLibraryDir, new File(dossier, local(m.getString("repo"), m.getString("fichier"))), w, getCacheDir());
+                        w.delete();
+                        if (coupe()) return;
+                        if (t.isEmpty()) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
+                        envoyer(j("e", "entendu", "t", t, "continu", auto));   // l'écran ajoute le contexte et renvoie « ecrire »
+                    } catch (Exception e) { erreur(e); envoyer(j("e", "pause")); }
+                });
+            }
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
+        if (c == 5) envoyer(j("e", "micro", "ok", r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED));
+    }
+
+    // ------------------------------------------------------------------ idées
+
+    private Intent enAttente;
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); if (vivante) recevoir(i); else enAttente = i; }
+
+    @SuppressWarnings("deprecation")
+    private void recevoir(Intent i) {
+        if (i == null || i.getAction() == null || !i.getAction().startsWith(Intent.ACTION_SEND)) return;
+        if (!vivante) { enAttente = i; return; }
+        List<Uri> l = new ArrayList<>();
+        if (i.getAction().equals(Intent.ACTION_SEND_MULTIPLE)) { ArrayList<Uri> a = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (a != null) l.addAll(a); }
+        else { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); }
+        String t = i.getStringExtra(Intent.EXTRA_TEXT);
+        i.setAction(Intent.ACTION_MAIN);           // ne pas la recevoir deux fois
+        if (!l.isEmpty()) importer(l, t == null ? "" : t); else if (t != null) lien(t);
+    }
+
+    private void importer(List<Uri> l, String note) {
+        reseau.execute(() -> {
+            int ok = 0;
+            for (Uri u : l) try {
+                String type = getContentResolver().getType(u);
+                Bitmap b = type != null && type.startsWith("video") ? Idees.video(this, u) : Idees.image(this, u, 1200);
+                envoyer(j("e", "idee", "i", idees.ajouter("Nouvelle idée", "À trier", note, "", b))); ok++;
+            } catch (Exception e) { erreur(new IOException("Fichier illisible : " + e.getMessage())); }
+            if (ok > 0) { envoyer(j("e", "ajoutees", "n", ok)); trier(); }
+        });
+    }
+
+    private void lien(String t) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(t);
+        if (!m.find()) { reseau.execute(() -> { try { envoyer(j("e", "idee", "i", idees.ajouter(t.length() > 24 ? t.substring(0, 24) : t, "Notes", t, "", null))); envoyer(j("e", "ajoutees", "n", 1)); } catch (Exception e) { erreur(e); } }); return; }
+        String u = m.group();
+        reseau.execute(() -> {
+            String nom = "", desc = t.replace(u, "").trim(); Bitmap b = null;
+            try {
+                String h = Depot.lire(u);
+                nom = Idees.balise(h, "og:title");
+                if (desc.isEmpty()) desc = Idees.balise(h, "og:description");
+                String img = Idees.balise(h, "og:image");
+                if (!img.isEmpty()) {
+                    File f = File.createTempFile("lien", ".img", getCacheDir());
+                    try (InputStream in = new java.net.URL(new java.net.URL(u), img).openStream()) { java.nio.file.Files.copy(in, f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+                    b = Idees.image(f, 1200); f.delete();
+                }
+            } catch (Exception ferme) { /* site fermé : on garde quand même le lien */ }
+            if (nom.isEmpty()) nom = String.valueOf(Uri.parse(u).getHost()).replace("www.", "");
+            try { envoyer(j("e", "idee", "i", idees.ajouter(nom.length() > 40 ? nom.substring(0, 40) : nom, b == null ? "Liens" : "À trier", desc, u, b))); envoyer(j("e", "ajoutees", "n", 1)); trier(); }
+            catch (Exception e) { erreur(e); }
+        });
+    }
+
+    /** Les images nouvelles sont regardées une par une, quand personne ne parle. */
+    private void trier() {
+        if (tri) return;
+        JSONObject r = pret(role("voir")) ? role("voir") : null;
+        JSONArray a = idees.aTrier();
+        if (a.length() == 0) return;
+        if (r == null) { envoyer(j("e", "aTrier", "n", a.length())); return; }
+        final int moi = tour;
+        tri = true;
+        long id = a.optLong(0);
+        auTravail(() -> {
+            boolean suite = false;
+            try {
+                envoyer(j("e", "tri", "reste", a.length()));
+                Object q = new JSONArray().put(j("type", "image_url", "image_url", j("url", "data:image/jpeg;base64," + Idees.jpeg64(Idees.image(new File(idees.dossier, id + ".jpg"), 768)))))
+                    .put(j("type", "text", "text", "Décris et range cette image."));
+                JSONObject x = remplir(charger(r), consignes.getString("image").replace("{cats}", idees.categories()), q, schema("nom", TXT, "categorie", TXT, "description", TXT), 260);
+                JSONObject avant = null; JSONArray t = idees.liste();
+                for (int i = 0; i < t.length(); i++) if (t.getJSONObject(i).getLong("id") == id) avant = t.getJSONObject(i);
+                if (avant != null) {
+                    String d = avant.optString("desc"), n = x.optString("description");
+                    JSONObject c = j("vu", true, "cat", propre(x.optString("categorie"), "Divers"), "desc", d.isEmpty() ? n : d + "\n" + n);
+                    if (avant.optString("nom").equals("Nouvelle idée")) c.put("nom", propre(x.optString("nom"), "Idée"));
+                    envoyer(j("e", "rangee", "i", idees.changer(id, c), "reste", a.length() - 1));
+                }
+                suite = true;
+            } catch (Exception e) { if (!coupe() && !(e instanceof Coupe)) erreur(e); }
+            if (moi == tour) tri = false;
+            if (suite && moi == tour) ui.post(this::trier); else envoyer(j("e", "triFini"));
+        });
+    }
+    private static String propre(String s, String sinon) {
+        s = s.trim().replaceAll("[.\"]", "");
+        if (s.isEmpty()) return sinon;
+        s = s.substring(0, 1).toUpperCase(Locale.FRANCE) + s.substring(1);
+        return s.length() > 28 ? s.substring(0, 28) : s;
+    }
+
+    @Override protected void onActivityResult(int c, int code, Intent d) {
+        super.onActivityResult(c, code, d);
+        if (code != RESULT_OK || d == null) return;
+        List<Uri> l = new ArrayList<>();
+        if (d.getClipData() != null) for (int i = 0; i < d.getClipData().getItemCount(); i++) l.add(d.getClipData().getItemAt(i).getUri());
+        else if (d.getData() != null) l.add(d.getData());
+        if (l.isEmpty()) return;
+        if (c == 1) importer(l, "");
+        else reseau.execute(() -> {
+            try { bitmapQuestion = Idees.jpeg64(Idees.image(this, l.get(0), 768)); envoyer(j("e", "jointe")); }
+            catch (Exception e) { erreur(new IOException("Image illisible.")); }
+        });
+    }
+
+    // ------------------------------------------------------------------ divers
+
+    private double temperature() {
+        Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return i == null ? 0 : i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0;
+    }
+    private final Runnable garde = new Runnable() {
+        @Override public void run() {
+            if (temperature() >= TEMP_MAX && (cerveau.actif() || expert.actif())) {
+                toutStopper(); cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
+                erreur(new IOException("Téléphone trop chaud : j'ai tout mis en pause.")); envoyer(j("e", "pause"));
+            }
+            ui.postDelayed(this, 5000);
+        }
+    };
+    @Override protected void onStart() { super.onStart(); ui.post(garde); if (vivante) { etat(); trier(); } }
+    @Override protected void onStop() { ui.removeCallbacks(garde); if (ecoute.active()) { toutStopper(); envoyer(j("e", "pause")); } super.onStop(); }
+    private void retour() { web.evaluateJavascript("window.__retour?__retour():false", v -> { if (!"true".equals(v)) moveTaskToBack(true); }); }
+    @Override protected void onDestroy() {
+        tour++; ui.removeCallbacksAndMessages(null); ecoute.arreter(false);
+        cerveau.arreter(); expert.arreter(); voix.shutdown(); travail.shutdownNow(); reseau.shutdownNow(); web.destroy();
+        super.onDestroy();
+    }
+}
