@@ -91,7 +91,7 @@ public class HubActivity extends Activity {
         idees = new Idees(this);
         try { consignes = new JSONObject(actif("consignes.json")); chargerRoles(); }
         catch (Exception e) { throw new IllegalStateException(e); }
-        voix = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { voix.setLanguage(Locale.FRANCE); voixHorsLigne(); voixPrete = true; } });
+        voix = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { voix.setLanguage(Locale.FRANCE); voixPrete = voixHorsLigne(); if (!voixPrete) ui.post(() -> android.widget.Toast.makeText(this, "Aucune voix française installée dans le téléphone : je réponds par écrit, rien ne passe par internet.", android.widget.Toast.LENGTH_LONG).show()); } });
         voix.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String i) { }
             @Override public void onDone(String i) { phraseFinie(); }
@@ -103,13 +103,16 @@ public class HubActivity extends Activity {
     }
 
     /** Une voix française installée dans le téléphone, jamais une voix qui passe par internet. */
-    private void voixHorsLigne() {
+    private boolean voixHorsLigne() {
         try {
-            android.speech.tts.Voice v = voix.getVoice();
-            if (v != null && !v.isNetworkConnectionRequired()) return;
-            for (android.speech.tts.Voice x : voix.getVoices())
-                if ("fr".equals(x.getLocale().getLanguage()) && !x.isNetworkConnectionRequired() && !x.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) { voix.setVoice(x); return; }
-        } catch (RuntimeException sansListe) { /* le moteur vocal ne donne pas sa liste */ }
+            if (locale(voix.getVoice())) return true;
+            for (android.speech.tts.Voice x : voix.getVoices()) if (locale(x) && voix.setVoice(x) == TextToSpeech.SUCCESS) return true;
+        } catch (RuntimeException sansListe) { /* le moteur vocal ne donne pas sa liste : on se tait */ }
+        return false;
+    }
+    private static boolean locale(android.speech.tts.Voice v) {
+        return v != null && "fr".equals(new Locale(v.getLocale().getLanguage()).getLanguage().replace("fra", "fr")) && !v.isNetworkConnectionRequired()
+            && !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
     }
 
     private String actif(String nom) throws IOException {
@@ -632,7 +635,7 @@ public class HubActivity extends Activity {
     private volatile boolean parle = true;
     private void lire(String s) {
         s = s.replaceAll("[*_#`>|]", "").trim();
-        if (!parle || !voixPrete || s.isEmpty() || coupe()) return;
+        if (!parle || !voixPrete || s.isEmpty() || coupe() || !voixHorsLigne()) return;
         synchronized (this) { restePhrases++; }
         if (voix.speak(s, TextToSpeech.QUEUE_ADD, null, "p" + System.nanoTime()) != TextToSpeech.SUCCESS) phraseFinie();
     }

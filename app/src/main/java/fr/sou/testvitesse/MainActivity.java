@@ -330,10 +330,10 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2); return;
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { dire("Pas de reconnaissance vocale sur ce téléphone."); return; }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) { dire("Pas de reconnaissance vocale hors ligne ici. Parle depuis la boule de l'écran principal."); return; }
         voix.stop();
         if (micro != null) micro.destroy();
-        micro = SpeechRecognizer.createSpeechRecognizer(this);
+        micro = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
         micro.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle p) { dire("Je t'écoute…"); }
             @Override public void onResults(Bundle r) {
@@ -362,7 +362,6 @@ public class MainActivity extends Activity {
             dire("Toi : " + q + "\n\nElle réfléchit…");
             Moteur.Reponse r = moteur.demander(q + "\nRéponds en français, en deux ou trois phrases.", img, 200);
             dire(String.format(Locale.FRANCE, "Toi : %s\n\nElle : %s\n\n%.1f s, %.1f tokens/s", q, r.texte, r.totalSec, r.motsSec));
-            voix.speak(r.texte, TextToSpeech.QUEUE_FLUSH, null, "r");
         });
     }
 
