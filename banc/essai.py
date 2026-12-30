@@ -118,7 +118,27 @@ def ecoute():
     subprocess.run([sys.executable,'-m','piper','-m',v,'-c',j,'-f','/tmp/a.wav'],input="Rappelle-moi d'acheter le transformateur demain à dix heures.",text=True,check=True);subprocess.run('ffmpeg -loglevel error -y -i /tmp/a.wav -ar 16000 -ac 1 /tmp/b.wav',shell=True,check=True);t=time.time()
     r=subprocess.run([os.environ['TRANSCRIBE'],'-m',m,'-l','fr','--timestamps','none','--threads','4','--backend','cpu','-q','-o','/tmp/e.txt','/tmp/b.wav'],capture_output=True,text=True)
     x=open('/tmp/e.txt').read().strip() if os.path.exists('/tmp/e.txt') else r.stderr[-500:];ok('écoute en français','demain' in x.lower() and 'transform' in x.lower(),f'{x} ({time.time()-t:.1f}s)')
-for n in sys.argv[1:] or['catalogue','ecoute','cerveau','traduire','voir','modifier']:
+def examen():
+    X=json.load(open(A+'examen.json'));mb='\n'.join(f"- {r['id']} : {r['quand']}" for r in RO if 'quand' in r);ids=[r['id'] for r in RO if 'quand' in r]+['tache','idee','modifier','accorder']
+    for id,ias in[('cerveau',[0,1]),('coder',[0]),('reflechir',[0]),('traduire',[0]),('voir',[0,1]),('libre',[0])]:
+        ro=next(r for r in RO if r['id']==id)
+        for i in ias:
+            c=ro['conseils'][i];f,y=(c.get('fichier'),c.get('yeux')) if c.get('fichier') else (lambda q:(q[0][0],q[1] and q[1][0]))(fichiers(c['repo']))
+            s=Serveur(prendre(c['repo'],f),prendre(c['repo'],y) if y and id=='voir' else None);b=0;L=X[id]
+            for q in L:
+                if id=='cerveau':r=s.remplir(C['aiguillage'].replace('{membres}',mb),'Message : '+q[0],sch(membre={'type':'string','enum':ids}),30)['membre'];v=r==q[1]
+                else:
+                    m=q[0]
+                    if id=='traduire':l,x=m.split('|');m=C['traduction'].replace('{langue}',l).replace('{texte}',x)
+                    if id=='voir':
+                        from PIL import Image,ImageDraw
+                        im=Image.new('RGB',(448,448),'white');d=ImageDraw.Draw(im);k={'rouge':'#D02020','bleu':'#2040D0','vert':'#20A040','jaune':'#F0C818'}[m.split('|')[0]];g=m.split('|')[1]
+                        d.ellipse((94,94,354,354),fill=k) if g=='rond' else d.rectangle((104,104,344,344),fill=k) if g=='carre' else d.polygon([(224,80),(364,340),(84,340)],fill=k);im.save('/tmp/f.jpg')
+                        m=[{'type':'image_url','image_url':{'url':'data:image/jpeg;base64,'+base64.b64encode(open('/tmp/f.jpg','rb').read()).decode()}},{'type':'text','text':'Quelle est la forme et quelle est sa couleur ? Réponds en français, en une phrase.'}]
+                    r=s.dis([{'role':'user','content':m}],60 if id in('traduire','voir') else 220,0);v=all(re.search(e,r,re.I|re.S) for e in q[1:])
+                b+=bool(v);v or print('     raté :',str(q[0])[:60],'→',r.replace('\n',' ')[:170])
+            ok(f"examen {id}, {c['nom']} : {b}/{len(L)}",b>=len(L)*(.7 if i==0 else 0));s.fin()
+for n in sys.argv[1:] or['catalogue','ecoute','cerveau','traduire','voir','modifier','examen']:
     print('==',n)
     try:globals()[n]()
     except SystemExit as e:ok(n,False,str(e))

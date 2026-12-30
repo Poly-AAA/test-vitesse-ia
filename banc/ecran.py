@@ -3,7 +3,7 @@ import asyncio,json,os,sys
 from playwright.async_api import async_playwright
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));A=R+'/app/src/main/assets/';S=sys.argv[1] if len(sys.argv)>1 else '/tmp/ec';os.makedirs(S,exist_ok=True)
 CSP="default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'"
-FAUX="""window.FAUX=1;window.L=[];window.R=%s.map(r=>({...r,modele:r.conseils?{...r.conseils[0]}:undefined,s:{etat:/chat|voix/.test(r.moteur)?(/cerveau|reflechir|coder/.test(r.id)?'pret':'absent'):r.moteur,go:1.2}}));
+FAUX="""window.FAUX=1;window.L=[];window.R=%s.map(r=>({...r,examen:/cerveau|coder|voir|reflechir/.test(r.id),notes:r.id==='cerveau'?[{ia:'Bonsai 2 · 2B',juste:12,total:14,sec:1.1,vit:0,rates:['Un truc']},{ia:'LFM2.5 · 1.2B',juste:8,total:14,sec:.7,vit:0,rates:['Un truc']}]:[],note:r.id==='cerveau'?{ia:'Bonsai 2 · 2B',juste:12,total:14,sec:1.1,vit:0,rates:['Un truc']}:undefined,precedent:r.id==='cerveau'?{nom:'LFM2.5 · 1.2B'}:undefined,modele:r.conseils?{...r.conseils[0]}:undefined,s:{etat:/chat|voix/.test(r.moteur)?(/cerveau|reflechir|coder/.test(r.id)?'pret':'absent'):r.moteur,go:1.2}}));
 const E=o=>setTimeout(()=>window.__pont(o),5);window.IDEES=window.IDEES||[];
 window.Pont={dire(s){const o=JSON.parse(s);if(o.a!=='vibre')L.push(o);const et=()=>E({e:'etat',roles:R,libre:120,temp:31});
  if(o.a==='pret'){E({e:'idees',l:IDEES});et()}if(o.a==='etat')et();
@@ -37,6 +37,7 @@ async def main():
     await pg.goto('https://appli.local/index.html');await shot(1200)
     ok('exemples au départ',await J("__t().N.length")==168)
     await pg.tap('[data-p=ia]');await shot();ok('équipe affichée',await pg.locator('.lg',has_text='Réfléchir').count()==1)
+    await pg.tap('.lg:has-text("Cerveau")');await shot(400);ok('comparaison à l\'examen',await pg.locator('#mtete .lg',has_text='12 sur 14').count()==1 and await pg.locator('#mtete .lg',has_text='LFM2.5').count()==1);await pg.tap('button:has-text("Revenir à")');ok('retour à l\'ancienne',(await dern('revenir'))['role']=='cerveau');await pg.tap('#px');await pg.wait_for_timeout(200)
     await pg.tap('.lg:has-text("Voir")');await shot();await pg.tap('button:text-is("Télécharger")');await shot(300);ok('téléchargement demandé',(await dern('telecharger'))['role']=='voir')
     ok('barre de progression',await pg.locator('.av').count()==1)
     await pg.fill('input.ch','uncensored');await pg.press('input.ch','Enter');await shot(300);await pg.tap('#trouve .lg:first-child');await shot(400)
@@ -60,7 +61,7 @@ async def main():
     await J("__pont({e:'module',nom:'Cassé',demande:'casse',reglages:{},css:'',js:'x('})");await pg.wait_for_timeout(200);ok('code cassé refusé',await pg.locator('#pan:visible').count()==0)
     await pg.wait_for_timeout(500);await pg.goto('https://appli.local/index.html');await pg.wait_for_timeout(800);ok('changement gardé après relance',await pg.locator('#plusb button').count()==1)
     await pg.goto('https://appli.local/index.html?secours');await pg.wait_for_timeout(800);ok('mode secours le coupe',await pg.locator('#plusb button').count()==0)
-    await pg.tap('[data-p=reglages]');await shot(400);await J("__pont({e:'erreur',t:'Essai raté'})");await pg.tap('.lg:has-text("Performances")');await shot(400);ok('mesures affichées',await pg.locator('#corps em',has_text='2,1 s').count()==1 and 'Erreurs : 1' in await pg.inner_text('#corps'));await pg.tap('text=Envoyer à Claude');ok('mesures à envoyer','38,4 tokens/s' in (await dern('partager'))['t']);await pg.tap('#px');await pg.wait_for_timeout(200);await pg.locator('text=Changements faits').scroll_into_view_if_needed();await shot(300);await pg.tap('#px')
+    await pg.tap('[data-p=reglages]');await shot(400);await J("__pont({e:'erreur',t:'Essai raté'})");await pg.tap('.lg:has-text("Performances")');await shot(400);ok('équipe jugée',await pg.locator('#corps .lg',has_text='convient').count()>=1);await pg.tap('.lg:has-text("Changer d\'IA")');ok('changement auto réglable',(await dern('autoIA'))['v']==False);ok('mesures affichées',await pg.locator('#corps em',has_text='2,1 s').count()==1 and 'Erreurs : 1' in await pg.inner_text('#corps'));await pg.tap('text=Envoyer à Claude');ok('mesures à envoyer','38,4 tokens/s' in (await dern('partager'))['t']);await pg.tap('#px');await pg.wait_for_timeout(200);await pg.locator('text=Changements faits').scroll_into_view_if_needed();await shot(300);await pg.tap('#px')
     for i in range(7):await J("__pont({e:'idee',i:{id:%d,nom:'%s',cat:'%s',desc:'Une belle forme ronde.',lien:'https://exemple.fr',image:%s}})"%(i+1,['Lampe','Enceinte','Vase','Ampli','Table','Radio','Note courte'][i],['Lampes','Audio','Vases','Audio','Meubles','Audio','Notes'][i],'false' if i>5 else 'true'));await pg.wait_for_timeout(120)
     await J("__pont({e:'ajoutees',n:7})");await shot(1500);ok('7 idées à lui, exemples partis',await J("__t().N.length")==7)
     await J("__pont({e:'rangee',i:{id:1,nom:'Lampe pliée',cat:'Lampes',desc:'Papier plié',image:true},reste:0})");await pg.wait_for_timeout(500)

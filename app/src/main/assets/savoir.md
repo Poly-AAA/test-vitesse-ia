@@ -29,3 +29,8 @@ Poco F8 Pro : Snapdragon 8 Elite, processeur Oryon, puce graphique Adreno 830, p
 - Méthode : une seule chose changée à la fois, même question, téléphone froid et débranché, trois essais, noter vitesse, mémoire et chauffe. Garder le plus rapide qui répond aussi bien.
 - Décodage spéculatif (un petit modèle devine, le gros valide) : essayé avec Bonsai 2B et 9B sur ce moteur, le moteur l'ignore, aucun gain.
 - Pour ne pas recharger sans arrêt : grouper le travail par IA (toutes les images d'abord, puis tout le son).
+
+## Comment l'appli juge ses IA
+- Examen : les mêmes questions pour toutes les IA d'un rôle (examen.json), une note, un temps. Il se repasse après chaque mise à jour, téléphone branché et au repos.
+- Une autre IA déjà installée remplace la titulaire si elle est nettement plus juste, ou aussi juste et 30 % plus rapide. L'ancienne reste en secours.
+- Performances (Réglages) : temps, vitesse, chauffe et erreurs de chaque vraie demande.

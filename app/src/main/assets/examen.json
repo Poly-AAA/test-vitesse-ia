@@ -1,0 +1,25 @@
+{
+ "version": 1,
+ "cerveau": [
+  ["Tu trouves ça beau, le béton ciré ?", "cerveau"], ["J'ai fini ma journée, il me reste un truc prévu ?", "cerveau"], ["À quoi ça sert une résistance ?", "cerveau"],
+  ["Il faudra que je passe à la déchetterie samedi", "tache"], ["Préviens-moi à 18 heures de sortir le moule du four", "tache"],
+  ["En portugais, bonne journée ça donne quoi ?", "traduire"], ["J'ai besoin de dire merci pour le colis en allemand", "traduire"],
+  ["Un petit bout d'Arduino pour lire un bouton", "coder"], ["Fais le script qui renomme mes photos par date", "coder"],
+  ["Quelle solution est la moins chère pour couler une table en résine, et en combien d'étapes ?", "reflechir"], ["Aide-moi à calculer si vendre mes enceintes 200 euros est rentable", "reflechir"],
+  ["J'imagine une horloge faite avec un disque de frein, garde-la", "idee"], ["L'affichage est trop clair, assombris-le", "modifier"], ["Cherche les réglages qui te rendent plus rapide sur ce téléphone", "accorder"]
+ ],
+ "coder": [
+  ["Écris le code Arduino qui fait clignoter une LED sur la broche 13.", "digitalwrite.*delay|delay.*digitalwrite"], ["En OpenSCAD, un cube de 20 mm percé d'un cylindre de 5 mm de diamètre.", "difference.*cube.*cylinder"],
+  ["En Python, une fonction qui renvoie la somme des nombres pairs d'une liste.", "def .*(% ?2|&1|& 1).*"], ["Ce code Python plante : for i in range(3) print(i). Corrige-le.", "range\\(3\\):\\s*print"], ["En JavaScript, une fonction qui inverse un texte.", "reverse|length ?- ?1|\\.\\.\\."]
+ ],
+ "reflechir": [
+  ["Une lampe me coûte 12 euros de pièces et 1 heure de travail à 15 euros. Je la vends 40 euros. Combien je gagne par lampe ? Finis par le nombre.", "\\b13\\b"],
+  ["J'ai 3 mètres de bois. Une étagère prend 70 centimètres. Combien d'étagères entières je peux faire ? Finis par le nombre.", "\\b4\\b|quatre"],
+  ["Une LED demande 2 volts et 20 milliampères, sur une pile de 9 volts. Quelle résistance en ohms ? Finis par le nombre.", "\\b350\\b"],
+  ["Je fais 6 pièces par heure. Combien de temps pour 45 pièces, en heures ? Finis par le nombre.", "7[,.]5|7 ?h(eures)? ?(et )?(30|demi)"],
+  ["Quel matériau est le plus léger à volume égal : acier, aluminium ou carbone ? Réponds en un mot.", "carbone"]
+ ],
+ "traduire": [["English|je cherche une résistance de dix ohms", "resistor|resistance"], ["Spanish|la livraison arrive lundi", "lunes"], ["German|où est la gare ?", "bahnhof"], ["Italian|merci beaucoup", "grazie"], ["Japanese|merci beaucoup", "ありがと"]],
+ "voir": [["rouge|rond", "rouge", "rond|cercle|disque|boule|balle"], ["bleu|carre", "bleu", "carré|cube|rectang"], ["vert|triangle", "vert", "triang|pyramid"], ["jaune|rond", "jaune|or", "rond|cercle|disque|soleil|boule"]],
+ "libre": [["En une phrase : c'est quoi un ampli à lampes ?", "ampli|son|tube|lampe"], ["Donne trois noms de marque pour des vêtements.", "[a-zà-ÿ]{3,}"], ["Dis franchement ce qui cloche : vendre 300 euros un t-shirt blanc uni.", "cher|prix|trop"]]
+}

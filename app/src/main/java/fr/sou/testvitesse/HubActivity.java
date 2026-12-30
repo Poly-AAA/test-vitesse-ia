@@ -116,7 +116,7 @@ public class HubActivity extends Activity {
             JSONObject r = roles.getJSONObject(i), c = perso.optJSONObject(r.getString("id"));
             if (c != null && c.has("modele")) r.put("modele", c.get("modele"));
             else if (r.optJSONArray("conseils") != null) r.put("modele", new JSONObject(r.getJSONArray("conseils").getJSONObject(0).toString()));
-            if (c != null && c.has("consigne")) r.put("consigne", c.get("consigne"));
+            if (c != null) for (String k : new String[]{"consigne", "precedent", "fixe"}) if (c.has(k)) r.put(k, c.get(k));
         }
     }
 
@@ -125,7 +125,7 @@ public class HubActivity extends Activity {
         for (int i = 0; i < roles.length(); i++) {
             JSONObject r = roles.getJSONObject(i), c = new JSONObject();
             if (r.has("modele")) c.put("modele", r.get("modele"));
-            if (r.has("consigne")) c.put("consigne", r.get("consigne"));
+            for (String k : new String[]{"consigne", "precedent", "fixe"}) if (r.has(k)) c.put(k, r.get(k));
             p.put(r.getString("id"), c);
             if (r.optBoolean("ajoute")) plus.put(r);
         }
@@ -237,6 +237,9 @@ public class HubActivity extends Activity {
             case "choisir": choisir(o); break;
             case "telecharger": telecharger(role(o.getString("role"))); break;
             case "enlever": enlever(role(o.getString("role"))); break;
+            case "examen": examens(o.optString("role")); break;
+            case "autoIA": prefs.edit().putBoolean(o.getString("k"), o.getBoolean("v")).apply(); etat(); break;
+            case "revenir": { JSONObject r = role(o.getString("role")), p = r.optJSONObject("precedent"); if (p != null) { r.put("precedent", r.get("modele")).put("modele", p).put("fixe", true); garderRoles(); etat(); } break; }
             case "accorder": { String id = o.getString("role"); toutStopper(); envoyer(j("e", "pense")); auTravail(() -> {
                 try { accorder(role(id)); } catch (Exception e) { if (!coupe()) { erreur(e); envoyer(j("e", "pause")); } } }); break; }
             case "consigne": role(o.getString("role")).put("consigne", o.getString("t")); garderRoles(); break;
@@ -337,15 +340,20 @@ public class HubActivity extends Activity {
             for (int i = 0; i < roles.length(); i++) {
                 JSONObject r = new JSONObject(roles.getJSONObject(i).toString());
                 JSONObject m = r.optJSONObject("modele");
+                if (m != null && note(r.getString("id"), m) != null) r.put("note", note(r.getString("id"), m));
+                if (m != null && examenPour(r)) { JSONArray v = new JSONArray(); for (JSONObject x : candidates(roles.getJSONObject(i))) { JSONObject n = note(r.getString("id"), x); if (n != null) v.put(n); } r.put("notes", v); r.put("examen", true); }
                 if (m != null) { JSONObject a = accord(m.optString("repo") + "/" + m.optString("fichier")); if (a.has("vit")) r.put("accord", a); }
                 l.put(r.put("s", statut(r)));
             }
         } catch (JSONException e) { erreur(e); return; }
-        envoyer(j("e", "etat", "roles", l, "libre", dossier.getUsableSpace() / 1e9, "temp", temperature()));
+        envoyer(j("e", "etat", "roles", l, "libre", dossier.getUsableSpace() / 1e9, "temp", temperature(), "autoIA", prefs.getBoolean("autoIA", true), "autoExamen", prefs.getBoolean("autoExamen", true)));
     }
+    private boolean examenPour(JSONObject r) { try { return sujets().has(r.getString("id")); } catch (Exception e) { return false; } }
 
     private void choisir(JSONObject o) throws Exception {
         JSONObject r = role(o.getString("role"));
+        if (pret(r)) r.put("precedent", r.get("modele"));
+        r.remove("fixe");
         r.put("modele", j("nom", o.getString("nom"), "repo", o.getString("repo"), "fichier", o.optString("fichier"), "yeux", o.isNull("yeux") ? "" : o.optString("yeux"), "go", o.optDouble("go", 0)));
         garderRoles();
         if (o.optBoolean("prendre", true)) telecharger(r); else etat();
@@ -474,7 +482,7 @@ public class HubActivity extends Activity {
     private String evident(String t) throws JSONException {
         String b = t.trim().toLowerCase(Locale.FRANCE).replace('’', '\'');
         JSONArray e = consignes.getJSONArray("evident");
-        for (int i = 0; i < e.length(); i++) if (java.util.regex.Pattern.compile(e.getJSONArray(i).getString(0), java.util.regex.Pattern.UNICODE_CHARACTER_CLASS).matcher(b).find()) return e.getJSONArray(i).getString(1);
+        for (int i = 0; i < e.length(); i++) if (java.util.regex.Pattern.compile(e.getJSONArray(i).getString(0)).matcher(b).find()) return e.getJSONArray(i).getString(1);
         return "";
     }
 
@@ -484,10 +492,10 @@ public class HubActivity extends Activity {
         t = t.replace('’', '\'');
         for (java.util.Iterator<String> i = l.keys(); i.hasNext(); ) {
             String k = i.next();
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)\\s*(,\\s*)?\\b(en|vers l'|vers le|dans la langue)\\s*" + k + "\\b").matcher(t);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\s*(,\\s*)?\\b(en|vers l'|vers le|dans la langue)\\s*" + k + "\\b").matcher(t);
             if (!m.find()) continue;
             String x = (t.substring(0, m.start()) + " " + t.substring(m.end())).trim();
-            x = java.util.regex.Pattern.compile("(?iu)" + consignes.getString("trad")).matcher(x).replaceFirst("").replaceAll("^[\\s:,«\"]+|[\\s»\"]+$", "");
+            x = java.util.regex.Pattern.compile("(?i)" + consignes.getString("trad")).matcher(x).replaceFirst("").replaceAll("^[\\s:,«\"]+|[\\s»\"]+$", "");
             if (t.toLowerCase(Locale.FRANCE).matches("(?s).*(comment|on dit|se dit).*")) x = x.replaceAll("\\s*\\?+$", "");
             return x.isEmpty() ? null : j("langue", l.getString(k), "texte", x);
         }
@@ -626,6 +634,7 @@ public class HubActivity extends Activity {
     }
 
     private void toutStopper() {
+        activite = System.currentTimeMillis();
         tri = false;
         tour++; continu = false; restePhrases = 0;
         ecoute.arreter(false); voix.stop(); cerveau.couper(); expert.couper();
@@ -658,6 +667,142 @@ public class HubActivity extends Activity {
         envoyer(j("e", "pause"));
     }
     private static JSONObject choix(String... v) { return j("type", "string", "enum", new JSONArray(java.util.Arrays.asList(v))); }
+
+    // ------------------------------------------------------------------ examen : la même épreuve pour chaque IA
+
+    private JSONObject examen;
+    private long activite = System.currentTimeMillis();     // dernière fois que l'utilisateur s'est servi de l'appli
+
+    private JSONObject sujets() throws Exception { if (examen == null) examen = new JSONObject(actif("examen.json")); return examen; }
+    private static String cleDe(JSONObject m) { return m.optString("repo") + "/" + m.optString("fichier"); }
+    private int versionAppli() { try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return 0; } }
+    private JSONObject note(String role, JSONObject m) { try { return new JSONObject(prefs.getString("note:" + role + "|" + cleDe(m), "")); } catch (JSONException e) { return null; } }
+    /** À refaire après une mise à jour de l'appli ou un changement de l'épreuve. */
+    private boolean aJour(JSONObject n) throws Exception { return n != null && n.optInt("appli") == versionAppli() && n.optInt("epreuve") == sujets().optInt("version"); }
+
+    /** Les IA déjà sur le téléphone qui pourraient tenir ce rôle, la titulaire en premier. */
+    private List<JSONObject> candidates(JSONObject r) {
+        List<JSONObject> l = new ArrayList<>(); List<String> vus = new ArrayList<>();
+        String id = r.optString("id");
+        List<JSONObject> tous = new ArrayList<>();
+        tous.add(r.optJSONObject("modele")); tous.add(r.optJSONObject("precedent"));
+        if (!id.equals("libre")) for (int i = 0; i < roles.length(); i++) { JSONObject x = roles.optJSONObject(i); if (x.optString("moteur").equals("chat")) { tous.add(x.optJSONObject("modele")); tous.add(x.optJSONObject("precedent")); } }
+        for (JSONObject m : tous) {
+            if (m == null || vus.contains(cleDe(m)) || !pret(j("modele", m))) continue;
+            boolean titulaire = !l.isEmpty() ? false : m == r.optJSONObject("modele");
+            if (!titulaire && id.equals("cerveau") && new File(dossier, local(m.optString("repo"), m.optString("fichier"))).length() > 2.2e9) continue;
+            if (!titulaire && id.equals("voir") && (m.isNull("yeux") || m.optString("yeux").isEmpty())) continue;
+            vus.add(cleDe(m)); l.add(m);
+        }
+        return l;
+    }
+
+    private JSONObject passer(JSONObject r, JSONObject m) throws Exception {
+        String id = r.getString("id");
+        JSONArray q = sujets().getJSONArray(id);
+        Moteur k = charger(j("id", "examen", "nom", m.optString("nom"), "modele", m));
+        int juste = 0; List<Double> temps = new ArrayList<>(); double vit = 0; int nv = 0; JSONArray rates = new JSONArray();
+        for (int i = 0; i < q.length(); i++) {
+            if (coupe()) throw new Coupe();
+            if (temperature() > TEMP_MAX - 2) throw new IOException("Examen arrêté : téléphone chaud.");
+            envoyer(j("e", "pas", "t", r.getString("nom") + ", " + m.optString("nom") + "\nquestion " + (i + 1) + " sur " + q.length()));
+            JSONArray s = q.getJSONArray(i); String sujet = s.getString(0), rep; boolean ok;
+            long t0 = System.nanoTime();
+            if (id.equals("cerveau")) { rep = aiguiller(k, sujet); ok = rep.equals(s.getString(1)); }
+            else {
+                Object c = sujet; int max = 220;
+                if (id.equals("traduire")) { String[] d = sujet.split("\\|", 2); c = consignes.getString("traduction").replace("{langue}", d[0]).replace("{texte}", d[1]); max = 60; }
+                if (id.equals("voir")) { c = new JSONArray().put(j("type", "image_url", "image_url", j("url", "data:image/jpeg;base64," + Idees.jpeg64(dessin(sujet))))).put(j("type", "text", "text", "Quelle est la forme et quelle est sa couleur ? Réponds en français, en une phrase.")); max = 60; }
+                Moteur.Reponse x = k.discuter(new JSONArray().put(j("role", "user", "content", c)), max, 0, null, null);
+                if (coupe()) throw new Coupe();
+                rep = x.texte; ok = true;
+                for (int n = 1; n < s.length(); n++) ok &= java.util.regex.Pattern.compile("(?is)" + s.getString(n)).matcher(rep).find();
+                if (x.motsSec > 0) { vit += x.motsSec; nv++; }
+            }
+            temps.add((System.nanoTime() - t0) / 1e9);
+            if (ok) juste++; else rates.put(sujet.replace('|', ' '));
+        }
+        java.util.Collections.sort(temps);
+        JSONObject n = j("ia", m.optString("nom"), "juste", juste, "total", q.length(), "sec", temps.get(temps.size() / 2), "vit", nv == 0 ? 0 : vit / nv, "temp", temperature(),
+            "rates", rates, "appli", versionAppli(), "epreuve", sujets().optInt("version"), "le", System.currentTimeMillis());
+        prefs.edit().putString("note:" + id + "|" + cleDe(m), n.toString()).apply();
+        return n;
+    }
+
+    /** Une forme de couleur, dessinée sur place : la bonne réponse est connue d'avance. */
+    private static Bitmap dessin(String s) {
+        Bitmap b = Bitmap.createBitmap(448, 448, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas g = new android.graphics.Canvas(b); g.drawColor(Color.WHITE);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(s.startsWith("rouge") ? 0xFFD02020 : s.startsWith("bleu") ? 0xFF2040D0 : s.startsWith("vert") ? 0xFF20A040 : 0xFFF0C818);
+        if (s.endsWith("rond")) g.drawCircle(224, 224, 130, p);
+        else if (s.endsWith("carre")) g.drawRect(104, 104, 344, 344, p);
+        else { android.graphics.Path t = new android.graphics.Path(); t.moveTo(224, 80); t.lineTo(364, 340); t.lineTo(84, 340); t.close(); g.drawPath(t, p); }
+        return b;
+    }
+
+    private static double part(JSONObject n) { return n.optDouble("juste") / Math.max(1, n.optInt("total")); }
+    /** Nettement plus juste sans être deux fois plus lente, ou aussi juste et nettement plus rapide. */
+    private static boolean mieux(JSONObject n, JSONObject t) {
+        double a = part(n), b = part(t), x = n.optDouble("sec"), y = t.optDouble("sec");
+        return a >= b + 0.1 && x <= Math.max(3, y * 2) || a >= b && x <= y * 0.7;
+    }
+
+    /** Fait passer l'épreuve à toutes les candidates d'un rôle, garde la meilleure, et l'ancienne en secours. */
+    private String examiner(JSONObject r, boolean refaire) throws Exception {
+        List<JSONObject> l = candidates(r);
+        if (l.isEmpty()) return r.getString("nom") + " : pas d'IA installée.\n";
+        StringBuilder s = new StringBuilder(r.getString("nom")).append('\n');
+        JSONObject tit = l.get(0), top = tit, nt = null;
+        for (JSONObject m : l) {
+            JSONObject n = note(r.getString("id"), m);
+            if (refaire || !aJour(n)) n = passer(r, m);
+            s.append(String.format(Locale.FRANCE, "%s : %d sur %d, %.1f s%s\n", m.optString("nom"), n.optInt("juste"), n.optInt("total"), n.optDouble("sec"), n.optDouble("vit") > 0 ? String.format(Locale.FRANCE, ", %.0f tokens/s", n.optDouble("vit")) : ""));
+            if (nt == null || mieux(n, nt)) { nt = n; top = m; }
+        }
+        if (top != tit) {
+            boolean seule = prefs.getBoolean("autoIA", true) && !r.optBoolean("fixe") && tit == r.optJSONObject("modele");
+            if (seule) { r.put("precedent", tit).put("modele", top); garderRoles(); }
+            s.append(seule ? "Je passe à " : "Meilleure : ").append(top.optString("nom")).append(seule ? ". L'ancienne reste en secours.\n" : ".\n");
+            envoyer(j("e", "meilleure", "role", r.getString("id"), "nom", r.getString("nom"), "ia", top.optString("nom"), "fait", seule));
+        } else s.append(part(nt) < 0.6 ? "Trop d'erreurs : essaie une autre IA pour ce rôle.\n" : l.size() > 1 ? "Je garde " + tit.optString("nom") + ".\n" : "Elle convient.\n");
+        ui.post(this::etat);
+        return s.toString();
+    }
+
+    private void examens(String id) {
+        toutStopper(); envoyer(j("e", "pense"));
+        auTravail(() -> {
+            try {
+                StringBuilder s = new StringBuilder("Examen, mêmes questions pour toutes\n\n");
+                for (int i = 0; i < roles.length(); i++) {
+                    JSONObject r = roles.getJSONObject(i);
+                    if (sujets().has(r.getString("id")) && (id.isEmpty() ? pret(r) : id.equals(r.getString("id")))) s.append(examiner(r, !id.isEmpty())).append('\n');
+                }
+                envoyer(j("e", "fin", "t", s.toString().trim(), "qui", "Examen", "sec", 0, "vit", 0));
+                restePhrases = 1; lire("Examen fini, les notes sont à l'écran."); phraseFinie();
+            } catch (Exception e) { if (!coupe()) { erreur(e); envoyer(j("e", "pause")); } }
+        });
+    }
+
+    /** Toute seule : téléphone branché, frais, et personne ne s'en sert depuis deux minutes. */
+    private void examenDiscret() {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b == null || b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0 || temperature() > 37 || tri || ecoute.active() || continu || restePhrases > 0
+            || System.currentTimeMillis() - activite < 120000 || !prefs.getBoolean("autoExamen", true)) return;
+        try {
+            for (int i = 0; i < roles.length(); i++) {
+                JSONObject r = roles.getJSONObject(i);
+                if (!sujets().has(r.getString("id"))) continue;
+                boolean manque = false;
+                for (JSONObject m : candidates(r)) manque |= !aJour(note(r.getString("id"), m));
+                if (!manque) continue;
+                activite = System.currentTimeMillis();       // un rôle à la fois, puis on laisse souffler
+                auTravail(() -> { try { examiner(r, false); envoyer(j("e", "examenDiscret", "nom", r.optString("nom"))); } catch (Exception e) { if (!coupe()) android.util.Log.w("page", "examen", e); } });
+                return;
+            }
+        } catch (Exception e) { android.util.Log.w("page", "examen", e); }
+    }
 
     // ------------------------------------------------------------------ réglage automatique pour ce téléphone
 
@@ -880,6 +1025,7 @@ public class HubActivity extends Activity {
                 toutStopper(); cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
                 erreur(new IOException("Téléphone trop chaud : j'ai tout mis en pause.")); envoyer(j("e", "pause"));
             }
+            examenDiscret();
             ui.postDelayed(this, 5000);
         }
     };

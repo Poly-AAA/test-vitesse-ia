@@ -119,6 +119,8 @@ jobs:
           $NM -D --defined-only $D/libggml-base.so | awk '{print $3}' | sort -u > /tmp/offre
           wc -l /tmp/veut; comm -23 /tmp/veut /tmp/offre | tee /tmp/manque
           [ ! -s /tmp/manque ] || { echo "::error::symboles absents du moteur"; exit 1; }
+      - name: Vérifier les motifs avec le moteur d'Android
+        run: (sudo apt-get install -y -qq python3-icu || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-icu)) >/dev/null && /usr/bin/python3 banc/motifs.py
       - name: Assembler l'écran
         run: python3 web/monte.py && git diff --exit-code app/src/main/assets/index.html
       - run: gradle --no-daemon assembleDebug
