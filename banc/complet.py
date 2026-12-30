@@ -53,6 +53,16 @@ while time.time()-t0<900:
     if e:et=dict(e['roles'])
     if all(et.get(r,{}).get('etat')=='pret' for r in IA):break
 ok('téléchargements par l\'appli',all(et.get(r,{}).get('etat')=='pret' for r in IA),{r:et.get(r) for r in IA});photo('2telecharge')
+def sonde():
+    """L'écoute seule, sans l'écran : combien de temps, et ce qu'elle dit."""
+    print('     processeur',adb('shell "grep -o -w -E \'avx2|avx|sse4_2|fma\' /proc/cpuinfo | sort | uniq -c"').replace('\n',' '),'| mémoire',adb('shell "grep -E \'MemTotal|MemAvail\' /proc/meminfo"').replace('\n',' '))
+    print('     programmes',adb('shell "ps -A -o RSS,PCPU,NAME,ARGS | grep -E \'llama|ecoute|transcribe\' | grep -v grep"')[:600])
+    subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f','/tmp/v0.wav'],input='Bonjour, il fait beau.',text=True,check=True,capture_output=True)
+    sh('ffmpeg -loglevel error -y -i /tmp/v0.wav -ar 16000 -ac 1 /tmp/s.wav; adb push /tmp/s.wav /data/local/tmp/s.wav; adb shell chmod 644 /data/local/tmp/s.wav')
+    lib=os.path.dirname(adb(f'shell pm path {P}').replace('package:',''))+'/lib/x86_64';m=adb(f'shell "ls /sdcard/Android/data/{P}/files/*cohere* /sdcard/Android/data/{P}/files/*/*cohere*" 2>/dev/null').split('\n')[0]
+    t0=time.time();o=adb(f'shell "run-as {P} sh -c \'cd cache; echo /data/local/tmp/s.wav | LD_LIBRARY_PATH={lib} timeout 200 {lib}/libecoute.so {m} 4 2>&1 | tail -12\'"',230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
+    print('     journal oreille',adb(f'shell run-as {P} tail -5 cache/oreille.log')[-500:],flush=True)
+sonde()
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
     sh(f'ffmpeg -loglevel error -y -i /tmp/v{i}.wav -af adelay=600 -ar 16000 -ac 1 -f s16le /tmp/m{i}.raw; adb push /tmp/m{i}.raw /data/local/tmp/micro.raw; adb shell chmod 644 /data/local/tmp/micro.raw')
@@ -60,15 +70,15 @@ def dire(t,i):
     dens=float(p.js('devicePixelRatio'));haut=int(adb("shell dumpsys window | grep -m1 -o 'statusBars frame=.*' | grep -o '\\[[0-9]*,[0-9]*\\]' | tail -1 | tr -d '[]' | cut -d, -f2") or 0) or 136
     X,Y=int(b[0]*dens),int(b[1]*dens+haut);adb(f'shell input tap {X} {Y}');e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],(X,Y),flush=True)
     time.sleep(3);etat=p.js("document.getElementById('bulle').textContent");nv=p.js(f"EV.filter(e=>e.e==='niveau'&&e.q>{d}).length+' niveaux, max '+Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
-    e=ev(['fin','erreur','muet','module'],400,d);time.sleep(3);l=dis()[n:]
-    print('     ',nv,'| écran :',etat,'| force',p.js(f"JSON.stringify(EV.filter(e=>e.q>{d}&&e.quoi==='écoute').map(e=>e.note))"),'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
+    e=ev(['fin','erreur','muet','module'],200,d);time.sleep(3);l=dis()[n:]
+    print('     ',time.strftime('%H:%M:%S'),nv,'| écran :',etat,'| force',p.js(f"JSON.stringify(EV.filter(e=>e.q>{d}&&e.quoi==='écoute').map(e=>e.note))"),'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
     return e,l,d
 e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',e and e['e']=='fin' and any('condensateur' in x['t'].lower() for x in l if x['q']=='moi'),l);photo('3question')
 e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
 e,l,d=dire("Mets le fond plus sombre.",3);ok('elle se modifie',e and e['e']=='module' and e.get('reglages',{}).get('sombre',0)>62,e or l);photo('4modifie')
 p.js("[...document.querySelectorAll('#pan button')].find(b=>b.textContent==='Garder')?.click()")
 def ecrire(t,**k):
-    n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],500,d);time.sleep(1);return e,dis()[n:]
+    n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],240,d);time.sleep(1);return e,dis()[n:]
 e,l=ecrire("Note cette idée : une lampe faite avec un vieux casque de moto");ok('idée gardée',e and e['e']=='fin' and p.js("__t().N.length")>=1,l)
 for r in['cerveau']:
     d=p.js('Date.now()');pont({'a':'examen','role':r});e=ev(['fin','erreur'],900,d);ok('examen '+r,e and e['e']=='fin',e and e.get('t'));photo('5examen_'+r)
