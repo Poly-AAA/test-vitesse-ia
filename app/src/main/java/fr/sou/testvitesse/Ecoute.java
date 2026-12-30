@@ -18,6 +18,25 @@ import java.util.concurrent.TimeUnit;
 final class Ecoute {
     interface Suivi { void niveau(double v); void fini(File wav, boolean parole); void erreur(String e); }
     private static final int HZ = 16000;
+    private static final int[] ENTREES = {MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.CAMCORDER};
+    private static final String[] NOMS = {"micro normal", "micro reconnaissance vocale", "micro d'appel", "micro caméra"};
+    private static volatile int bonne;          // l'entrée qui a donné du son la dernière fois
+    static volatile String bilan = "";
+
+    @SuppressWarnings("MissingPermission")
+    private static AudioRecord ouvrir(int entree) throws IOException {
+        int n = Math.max(4096, AudioRecord.getMinBufferSize(HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
+        AudioRecord r = new AudioRecord(entree, HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, n * 2);
+        if (r.getState() != AudioRecord.STATE_INITIALIZED) { r.release(); throw new IOException("Micro indisponible."); }
+        r.startRecording();
+        return r;
+    }
+    private static void fermer(AudioRecord r) {
+        try { r.stop(); } catch (IllegalStateException deja) { /* pas démarré */ }
+        r.release();
+    }
+
     private volatile Thread fil;
     private volatile boolean garder;
 
@@ -37,10 +56,8 @@ final class Ecoute {
         Thread moi = Thread.currentThread();
         AudioRecord r = null;
         try {
-            int n = Math.max(4096, AudioRecord.getMinBufferSize(HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
-            r = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, n * 2);
-            if (r.getState() != AudioRecord.STATE_INITIALIZED) throw new IOException("Micro indisponible.");
-            r.startRecording();
+            int essai = 0;
+            r = ouvrir(ENTREES[(bonne + essai) % ENTREES.length]);
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             short[] b = new short[800];                 // 50 ms
             double bruit = 0.002, fort = 0; int parole = 0, silence = 0, total = 0, muets = 0;
@@ -53,10 +70,15 @@ final class Ecoute {
                 q = Math.sqrt(q / k);
                 boolean voix = q > Math.max(0.004, bruit * 3);
                 fort = Math.max(fort, q);
-                muets = q < 1e-6 ? muets + 1 : 0;
-                if (muets == 20) {                      // une seconde de zéros parfaits : Android nous coupe le son
+                // Un vrai micro a toujours un petit souffle. Rien du tout : cette entrée est muette, on passe à la suivante.
+                muets = q < 0.00004 ? muets + 1 : 0;
+                if (muets == 8 && fort < 0.0002) {
                     android.media.AudioRecordingConfiguration c = r.getActiveRecordingConfiguration();
-                    throw new IOException(c == null || c.isClientSilenced() ? "Une autre appli tient le micro (un appel ?). Raccroche et réessaie." : "Le micro n'envoie aucun son.");
+                    boolean coupe = c != null && c.isClientSilenced();
+                    if (++essai >= ENTREES.length) throw new IOException(coupe ? "Android coupe le micro : une autre appli l'utilise, ou l'accès au micro est bloqué dans les raccourcis du haut."
+                        : "Les " + ENTREES.length + " entrées micro du téléphone ne donnent aucun son.");
+                    fermer(r); r = ouvrir(ENTREES[(bonne + essai) % ENTREES.length]);
+                    muets = 0; fort = 0; continue;
                 }
                 if (!voix) bruit = bruit * 0.95 + q * 0.05;
                 if (voix) { parole++; silence = 0; } else silence++;
@@ -65,23 +87,25 @@ final class Ecoute {
                 if (auto && parole < 3 && o.size() > HZ) { byte[] a = o.toByteArray(); o.reset(); o.write(a, a.length - HZ, HZ); }
                 o.write(bb.array());
                 if (auto && parole < 3) { total = 0; if (silence > 10) parole = 0; }
-                s.niveau(Math.min(1, q * 22));
+                s.niveau(Math.min(1, 0.7 * q / Math.max(0.006, fort)));
                 if (auto && parole >= 3 && silence > 24) { fil = null; garder = true; }
             }
             if (fil == moi) fil = null;
             if (!garder) return;
+            bonne = (bonne + essai) % ENTREES.length;
+            bilan = NOMS[bonne] + String.format(java.util.Locale.FRANCE, ", force %.4f", fort);
             // Appui manuel : on transcrit dès qu'il y a du son. Voix faible : on la remonte.
             ecrire(wav, monter(o.toByteArray()));
             s.fini(wav, auto ? parole >= 3 : fort > 0.0012);
         } catch (Exception e) { if (fil == moi) fil = null; s.erreur(e.getMessage()); }
-        finally { if (r != null) { try { r.stop(); } catch (IllegalStateException deja) { /* pas démarré */ } r.release(); } }
+        finally { if (r != null) fermer(r); }
     }
 
     private static byte[] monter(byte[] d) {
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
         int haut = 1;
         for (int i = 0; i + 1 < d.length; i += 2) haut = Math.max(haut, Math.abs((int) b.getShort(i)));
-        double k = Math.min(20, 23000.0 / haut);
+        double k = Math.min(40, 23000.0 / haut);
         if (k > 1.2) for (int i = 0; i + 1 < d.length; i += 2) b.putShort(i, (short) Math.max(-32768, Math.min(32767, b.getShort(i) * k)));
         return d;
     }

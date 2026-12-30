@@ -91,7 +91,7 @@ public class HubActivity extends Activity {
         idees = new Idees(this);
         try { consignes = new JSONObject(actif("consignes.json")); chargerRoles(); }
         catch (Exception e) { throw new IllegalStateException(e); }
-        voix = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { voix.setLanguage(Locale.FRANCE); voixPrete = true; } });
+        voix = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { voix.setLanguage(Locale.FRANCE); voixHorsLigne(); voixPrete = true; } });
         voix.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String i) { }
             @Override public void onDone(String i) { phraseFinie(); }
@@ -100,6 +100,16 @@ public class HubActivity extends Activity {
         construire();
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::retour);
         recevoir(getIntent());
+    }
+
+    /** Une voix française installée dans le téléphone, jamais une voix qui passe par internet. */
+    private void voixHorsLigne() {
+        try {
+            android.speech.tts.Voice v = voix.getVoice();
+            if (v != null && !v.isNetworkConnectionRequired()) return;
+            for (android.speech.tts.Voice x : voix.getVoices())
+                if ("fr".equals(x.getLocale().getLanguage()) && !x.isNetworkConnectionRequired() && !x.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) { voix.setVoice(x); return; }
+        } catch (RuntimeException sansListe) { /* le moteur vocal ne donne pas sa liste */ }
     }
 
     private String actif(String nom) throws IOException {
@@ -885,7 +895,7 @@ public class HubActivity extends Activity {
             @Override public void niveau(double v) { envoyer(j("e", "niveau", "v", v)); }
             @Override public void erreur(String e) { HubActivity.this.erreur(new IOException(e)); envoyer(j("e", "pause")); }
             @Override public void fini(File w, boolean parole) {
-                if (!parole) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
+                if (!parole) { mesure("écoute", "rien entendu", System.nanoTime(), 0, Ecoute.bilan); envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                 envoyer(j("e", "pense"));
                 auTravail(() -> {
                     try {
@@ -893,7 +903,7 @@ public class HubActivity extends Activity {
                         long t0 = System.nanoTime(); double dit = Math.max(0, w.length() - 44) / 32000.0;
                         String t = Ecoute.transcrire(getApplicationInfo().nativeLibraryDir, new File(dossier, local(m.getString("repo"), m.getString("fichier"))), w, getCacheDir());
                         w.delete();
-                        mesure("écoute", nomIA(role("ecouter")), t0, 0, String.format(Locale.FRANCE, "%.0f s de voix", dit));
+                        mesure("écoute", nomIA(role("ecouter")), t0, 0, String.format(Locale.FRANCE, "%.0f s de voix, ", dit) + Ecoute.bilan);
                         if (coupe()) return;
                         if (t.isEmpty()) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                         envoyer(j("e", "entendu", "t", t, "continu", auto));   // l'écran ajoute le contexte et renvoie « ecrire »
