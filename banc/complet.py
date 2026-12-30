@@ -67,16 +67,10 @@ def sonde():
     t0=time.time();o=adb("shell 'cd /data/local/tmp; date +%T; (echo /data/local/tmp/s.wav; echo /data/local/tmp/s.wav) | LD_LIBRARY_PATH="+lib+" timeout 200 "+lib+"/libecoute.so m.gguf 4 2>&1 | while read l; do echo $(date +%T) $l; done | tail -14; rm m.gguf'",230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
     print('     journal oreille',adb(f'shell run-as {P} tail -5 cache/oreille.log')[-500:],flush=True)
 def tourne():
-    adb('root');time.sleep(3)
-    print('     tourne :',adb('shell "ps -A -o PID,STAT,PCPU,RSS,WCHAN,ARGS | grep -E \'llama|ecoute.so|testvitesse\' | grep -v grep"')[:1500],flush=True)
-    a=adb(f'shell "debuggerd -j $(adb shell pidof {P} | cut -d" " -f1)"') if 0 else adb('shell debuggerd -j '+adb(f'shell pidof {P}').split(' ')[0],60)
-    for b in a.split('\n\n'):
-        if 'fr.sou.testvitesse' in b or '"main"' in b:print('     PILE '+'\n       '.join(b.strip().split('\n')[:16]),flush=True)
-    for x in adb('shell pidof libllama_server.so').split():print('     MOTEUR',x,adb('shell debuggerd -b '+x,60)[:2600],flush=True)
-    p.go()
+    print('     tourne :',adb('shell "ps -A -o PID,PCPU,RSS,ARGS | grep -E \'llama|ecoute.so|testvitesse\' | grep -v grep"')[:900],flush=True)
 p.js("window.N0=EV.length;__pont({e:'pause'})");pont({'a':'pret'})
 t0=time.time()
-while time.time()-t0<100 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
+while time.time()-t0<200 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
 time.sleep(5);print('     réveil',f'{time.time()-t0:.0f}s',p.js("EV.filter(e=>e.quoi==='réveil').length"),flush=True);tourne()
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)

@@ -458,8 +458,10 @@ public class HubActivity extends Activity {
     }
     /** La bouche et le cerveau calculent en même temps : ils se partagent les cœurs au lieu de se gêner. */
     private int fils(int n, boolean b, boolean c) {
-        if (b) n = Math.min(n, 3); else if (c && pret(role("bouche"))) n = Math.min(n, 4);
-        return Math.max(1, Math.min(n, Runtime.getRuntime().availableProcessors()));
+        int k = Runtime.getRuntime().availableProcessors();
+        // Plus de calculs que de cœurs, et tout devient dix fois plus lent : à deux, 3 cœurs chacun sur 8.
+        if (b || c && pret(role("bouche"))) n = Math.min(n, k * 3 / 8);
+        return Math.max(1, Math.min(n, k - 1));
     }
     private Moteur charger0(JSONObject r) throws Exception {
         if (temperature() > TEMP_MAX - 1) throw new IOException("Téléphone trop chaud, laisse-le refroidir un peu.");
@@ -1015,9 +1017,11 @@ public class HubActivity extends Activity {
     /** Tout ce qui sert à parler se charge pendant que l'utilisateur ouvre l'appli ou parle. */
     private void reveiller() {
         if (temperature() > TEMP_MAX - 2) return;
-        if (pret(role("cerveau"))) reveil.execute(() -> { try { charger(role("cerveau")); } catch (Exception plusTard) { /* redemandé à la réponse */ } });
-        if (pret(role("bouche"))) aCote.execute(() -> { try { charger(role("bouche")); } catch (Exception plusTard) { /* idem */ } });
-        if (pret(role("ecouter"))) ouie.execute(() -> { try { oreille.reveiller(getApplicationInfo().nativeLibraryDir, fichier(role("ecouter")), getCacheDir()); } catch (Exception plusTard) { /* idem */ } });
+        // L'un après l'autre, le plus pressé d'abord : ensemble ils se battraient pour le processeur.
+        reveil.execute(() -> {
+            if (pret(role("ecouter"))) try { ouie.submit(() -> { oreille.reveiller(getApplicationInfo().nativeLibraryDir, fichier(role("ecouter")), getCacheDir()); return null; }).get(); } catch (Exception plusTard) { /* redemandé à l'usage */ }
+            for (String n : new String[]{"bouche", "cerveau"}) if (pret(role(n))) try { charger(role(n)); } catch (Exception plusTard) { /* idem */ }
+        });
     }
     private File fichier(JSONObject r) { JSONObject m = r.optJSONObject("modele"); return new File(dossier, local(m.optString("repo"), m.optString("fichier"))); }
     private String transcrire(File w) throws Exception {

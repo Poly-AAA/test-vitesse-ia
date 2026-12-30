@@ -15,7 +15,7 @@ final class Oreille {
     synchronized void reveiller(String libs, File modele, File tmp) throws IOException {
         if (p != null && p.isAlive() && cle.equals(modele.getPath())) return;
         arreter();
-        ProcessBuilder b = new ProcessBuilder(libs + "/libecoute.so", modele.getPath(), "4")
+        ProcessBuilder b = new ProcessBuilder(libs + "/libecoute.so", modele.getPath(), "" + Math.max(1, Runtime.getRuntime().availableProcessors() / 2))
             .redirectError(new File(tmp, "oreille.log")).directory(tmp);
         b.environment().put("LD_LIBRARY_PATH", libs);
         final Process q = p = b.start();
