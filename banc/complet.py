@@ -71,6 +71,7 @@ p.js("window.N0=EV.length;__pont({e:'pause'})");pont({'a':'pret'})
 t0=time.time()
 while time.time()-t0<240 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
 time.sleep(45);print('     réveil',f'{time.time()-t0:.0f}s',flush=True)
+def tourne():print('     tourne :',adb('shell "top -b -n 1 -m 6 -o PID,%CPU,RES,CMDLINE | tail -6"')[:700],flush=True)
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
     sh(f'ffmpeg -loglevel error -y -i /tmp/v{i}.wav -af adelay=600 -ar 16000 -ac 1 -f s16le /tmp/m{i}.raw; adb push /tmp/m{i}.raw /data/local/tmp/micro.raw; adb shell chmod 644 /data/local/tmp/micro.raw')
@@ -84,7 +85,6 @@ e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',
 e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
 e,l,d=dire("Mets le fond plus sombre.",3);ok('elle se modifie',e and e['e']=='module' and e.get('reglages',{}).get('sombre',0)>62,e or l);photo('4modifie')
 p.js("[...document.querySelectorAll('#pan button')].find(b=>b.textContent==='Garder')?.click()")
-def tourne():print('     tourne :',adb('shell "top -b -n 1 -m 6 -o PID,%CPU,RES,CMDLINE | tail -6"')[:700],flush=True)
 def ecrire(t,**k):
     n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],240,d);time.sleep(1);return e,dis()[n:]
 e,l=ecrire("Note cette idée : une lampe faite avec un vieux casque de moto");ok('idée gardée',e and e['e']=='fin' and p.js("__t().N.length")>=1,l)
