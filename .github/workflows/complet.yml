@@ -1,7 +1,7 @@
 name: Essai complet
 on:
   workflow_dispatch:
-  push: { branches: [main], paths: ['app/src/main/java/**', 'web/**', 'app/src/main/assets/**', 'banc/complet.*', '.github/workflows/complet.yml'] }
+  push: { branches: [main], paths: ['app/src/main/java/**', 'web/**', 'app/src/main/assets/**', 'banc/complet.*', 'banc/Faux.java', '.github/workflows/complet.yml'] }
 concurrency: { group: "complet-${{ github.ref }}", cancel-in-progress: true }
 env: { TAG: prism-b10772-e8fd209, ECOUTE: fcdf11ce393741db1bf7a84c9d3b6d74c6684866 }
 jobs:
@@ -41,15 +41,14 @@ jobs:
       - name: Appli pour le téléphone virtuel
         run: |
           mkdir -p app/src/main/jniLibs/x86_64 && cp x86/*.so app/src/main/jniLibs/x86_64/
+          cp banc/Faux.java app/src/main/java/fr/sou/testvitesse/ && sed -i 's/r.read(b, 0, b.length)/Faux.lire(r, b)/' app/src/main/java/fr/sou/testvitesse/Ecoute.java && grep -q Faux.lire app/src/main/java/fr/sou/testvitesse/Ecoute.java
           python3 web/monte.py && gradle --no-daemon -q -Pabi=x86_64 assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk a.apk && ls -la a.apk
       - name: Voix et micro simulés
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          (sudo apt-get install -y -qq imagemagick pulseaudio pulseaudio-utils ffmpeg || (sudo apt-get update -qq; sudo apt-get install -y -qq imagemagick pulseaudio pulseaudio-utils ffmpeg)) >/dev/null
+          (sudo apt-get install -y -qq imagemagick ffmpeg || (sudo apt-get update -qq; sudo apt-get install -y -qq imagemagick ffmpeg)) >/dev/null
           pip install -q piper-tts websocket-client
-          pulseaudio --start --exit-idle-time=-1 || true; sleep 2
-          pactl load-module module-null-sink sink_name=voix rate=48000; pactl set-default-sink voix; pactl set-default-source voix.monitor; pactl info | tail -5
           V=fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx; for f in $V $V.json; do curl -fsSLo /tmp/$(basename $f) https://huggingface.co/rhasspy/piper-voices/resolve/main/$f; done
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -61,5 +60,5 @@ jobs:
           disk-size: 14G
           cores: 4
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -no-snapshot -allow-host-audio
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -no-snapshot -noaudio
           script: python3 banc/complet.py

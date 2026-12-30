@@ -7,7 +7,7 @@ def sh(c,t=120):
 adb=lambda c,t=120:sh('adb '+c,t)
 def ok(t,v,d=''):print(('ok   ' if v else 'RATE ')+t,str(d)[:600],flush=True);v or rate.append(t)
 def photo(n):sh(f'adb exec-out screencap -p > /tmp/{n}.png; convert /tmp/{n}.png -resize 300x -quality 60 /tmp/{n}.jpg');print('PHOTO',n,base64.b64encode(open(f'/tmp/{n}.jpg','rb').read()).decode() if os.path.exists(f'/tmp/{n}.jpg') else '',flush=True)
-print(adb('install -r a.apk',400));adb('shell settings put global hide_error_dialogs 1');adb(f'shell pm grant {P} android.permission.RECORD_AUDIO');adb('emu avd hostmicon')
+print(adb('install -r a.apk',400));adb('shell settings put global hide_error_dialogs 1');adb(f'shell pm grant {P} android.permission.RECORD_AUDIO');
 time.sleep(30);adb('logcat -c');adb(f'shell am start -W -n {P}/.HubActivity');time.sleep(12)
 class Page:
     def __init__(s):s.n=0;s.go()
@@ -55,10 +55,11 @@ while time.time()-t0<900:
 ok('téléchargements par l\'appli',all(et.get(r,{}).get('etat')=='pret' for r in IA),{r:et.get(r) for r in IA});photo('2telecharge')
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
+    sh(f'ffmpeg -loglevel error -y -i /tmp/v{i}.wav -af adelay=600 -ar 16000 -ac 1 -f s16le /tmp/m{i}.raw; adb push /tmp/m{i}.raw /data/local/tmp/micro.raw; adb shell chmod 644 /data/local/tmp/micro.raw')
     n=len(dis());d=p.js('Date.now()');b=json.loads(p.js("JSON.stringify((r=>[r.x+r.width/2,r.y+r.height/2,innerWidth])(document.getElementById('orbe').getBoundingClientRect()))"))
     dens=float(p.js('devicePixelRatio'));haut=int(adb("shell dumpsys window | grep -m1 -o 'statusBars frame=.*' | grep -o '\\[[0-9]*,[0-9]*\\]' | tail -1 | tr -d '[]' | cut -d, -f2") or 0) or 136
     X,Y=int(b[0]*dens),int(b[1]*dens+haut);adb(f'shell input tap {X} {Y}');e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],(X,Y),flush=True)
-    time.sleep(1);sh(f'paplay /tmp/v{i}.wav',30);etat=p.js("document.getElementById('bulle').textContent");nv=p.js(f"EV.filter(e=>e.e==='niveau'&&e.q>{d}).length+' niveaux, max '+Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
+    time.sleep(3);etat=p.js("document.getElementById('bulle').textContent");nv=p.js(f"EV.filter(e=>e.e==='niveau'&&e.q>{d}).length+' niveaux, max '+Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
     e=ev(['fin','erreur','muet','module'],400,d);time.sleep(3);l=dis()[n:]
     print('     ',nv,'| écran :',etat,'| force',p.js(f"JSON.stringify(EV.filter(e=>e.q>{d}&&e.quoi==='écoute').map(e=>e.note))"),'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
     return e,l,d
