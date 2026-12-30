@@ -2,7 +2,7 @@ name: Essai complet
 on:
   workflow_dispatch:
   push: { branches: [main], paths: ['app/src/main/java/**', 'web/**', 'app/src/main/assets/**', 'banc/complet.*', '.github/workflows/complet.yml'] }
-concurrency: { group: complet, cancel-in-progress: true }
+concurrency: { group: "complet-${{ github.ref }}", cancel-in-progress: true }
 env: { TAG: prism-b10772-e8fd209, ECOUTE: fcdf11ce393741db1bf7a84c9d3b6d74c6684866 }
 jobs:
   complet:
@@ -16,7 +16,7 @@ jobs:
         with: { gradle-version: '8.13' }
       - id: m
         uses: actions/cache@v4
-        with: { path: x86, key: 'x86-${{ env.TAG }}-${{ env.ECOUTE }}-v1' }
+        with: { path: x86, key: 'x86-${{ env.TAG }}-${{ env.ECOUTE }}-v2' }
       - name: Moteurs pour le téléphone virtuel
         if: steps.m.outputs.cache-hit != 'true'
         run: |
@@ -31,8 +31,9 @@ jobs:
           cp b/bin/llama-server x86/libllama_server.so
           cp $(find $NDK -path '*x86_64-linux-android/libc++_shared.so' | head -1) x86/
           git init -q t; (cd t; git fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp $ECOUTE; git checkout -q FETCH_HEAD)
+          cp natif/ecoute.cpp t/examples/cli/ && printf 'add_executable(ecoute ecoute.cpp)\ntarget_link_libraries(ecoute PRIVATE transcribe transcribe-common-example)\n' >> t/examples/cli/CMakeLists.txt
           cmake -S t -B tb $T -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF
-          cmake --build tb --target transcribe-cli; cp tb/bin/transcribe-cli x86/libtranscribe_cli.so
+          cmake --build tb --target transcribe-cli ecoute; cp tb/bin/transcribe-cli x86/libtranscribe_cli.so; cp tb/bin/ecoute x86/libecoute.so
           rm -rf s b t tb; ls -la x86
       - name: Appli pour le téléphone virtuel
         run: |

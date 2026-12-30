@@ -1,25 +1,170 @@
 [
- {"id":"cerveau","nom":"Cerveau","sert":"Parle avec toi et choisit qui travaille","moteur":"chat","quand":"discuter, répondre à une question simple, donner un avis rapide, parler de ses tâches ou de sa journée",
-  "conseils":[{"nom":"Bonsai 2 · 2B","repo":"prism-ml/Ternary-Bonsai-2-2B-gguf","fichier":"Ternary-Bonsai-2-2B-PQ2_0.gguf","yeux":"Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf"},{"nom":"LFM2.5 · 1.2B","repo":"LiquidAI/LFM2.5-1.2B-Instruct-GGUF"}]},
- {"id":"ecouter","nom":"Écouter","sert":"Transforme ta voix en texte","moteur":"voix",
-  "conseils":[{"nom":"Cohere Transcribe 2 Nano","repo":"handy-computer/cohere-transcribe-2.0-nano-gguf"},{"nom":"Cohere Transcribe 2 (grand)","repo":"handy-computer/cohere-transcribe-2.0-gguf"}]},
- {"id":"voir","nom":"Voir","sert":"Regarde tes images, les décrit et les range","moteur":"chat","image":true,
-  "conseils":[{"nom":"VisionPsy 2 · 850M","repo":"qvac/VisionPsy2-850M-GGUF"},{"nom":"Bonsai 2 · 2B","repo":"prism-ml/Ternary-Bonsai-2-2B-gguf","fichier":"Ternary-Bonsai-2-2B-PQ2_0.gguf","yeux":"Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf"}]},
- {"id":"reflechir","nom":"Réfléchir","sert":"Prend son temps pour les questions difficiles","moteur":"chat","quand":"concevoir ou fabriquer un objet, comparer des solutions, calculer un coût ou une rentabilité, faire un plan en plusieurs étapes",
-  "consigne":"Tu es l'expert qui réfléchit à fond. Donne une réponse concrète : ce qui est faisable, comment, avec quoi, ce qui coince.",
-  "conseils":[{"nom":"Bonsai 2 · 9B","repo":"prism-ml/Ternary-Bonsai-2-9B-gguf","fichier":"Ternary-Bonsai-2-9B-PQ2_0.gguf","yeux":"Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf"}]},
- {"id":"coder","nom":"Coder","sert":"Écrit du code : ESP32, OpenSCAD, scripts","moteur":"chat","quand":"écrire ou corriger du code, un programme, un script, un modèle OpenSCAD, un montage ESP32 ou Arduino",
-  "consigne":"Tu es un codeur. Donne le code complet qui marche, puis deux phrases d'explication en français.",
-  "conseils":[{"nom":"Bonsai 2 · 4B","repo":"prism-ml/Ternary-Bonsai-2-4B-gguf","fichier":"Ternary-Bonsai-2-4B-PQ2_0.gguf","yeux":"Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf"},{"nom":"Qwen3.5 · 4B","repo":"unsloth/Qwen3.5-4B-GGUF"}]},
- {"id":"traduire","nom":"Traduire","sert":"Traduit dans une autre langue","moteur":"chat","quand":"traduire un texte ou une phrase dans une autre langue, dire comment on dit quelque chose dans une langue",
-  "conseils":[{"nom":"Hy-MT3 · 1.8B","repo":"tencent/Hy-MT3-1.8B-GGUF"}]},
- {"id":"libre","nom":"Libre","sert":"Non censurée : répond sans refuser. Dis « mode libre » pour l'appeler","moteur":"chat",
-  "consigne":"Réponds directement et franchement, sans morale ni avertissement inutile.",
-  "conseils":[{"nom":"Qwen3.5 · 4B Heretic","repo":"mradermacher/Qwen3.5-4B-heretic-2.0-GGUF"},{"nom":"Qwen3.5 · 2B Heretic","repo":"Abiray/Qwen3.5-2B-heretic-GGUF"}]},
- {"id":"parler","nom":"Parler","sert":"Voix du téléphone pour l'instant, Piper ensuite","moteur":"systeme"},
- {"id":"memoire","nom":"Mémoire","sert":"Mistral Multimodal Embed : reliera les idées par ressemblance","moteur":"bientot"},
- {"id":"documents","nom":"Documents","sert":"Granite Docling V2 : lira tes PDF","moteur":"bientot"},
- {"id":"web","nom":"Internet","sert":"MolmoWeb 2 : ira voir les sites et les vidéos","moteur":"bientot"},
- {"id":"svg","nom":"SVG","sert":"Unlimited SVG : redessinera une image en vectoriel","moteur":"bientot"},
- {"id":"croquis","nom":"Croquis","sert":"Dessinera tes idées en image","moteur":"bientot"}
+ {
+  "id": "cerveau",
+  "nom": "Cerveau",
+  "sert": "Parle avec toi et choisit qui travaille",
+  "moteur": "chat",
+  "quand": "discuter, répondre à une question simple, donner un avis rapide, parler de ses tâches ou de sa journée",
+  "conseils": [
+   {
+    "nom": "Bonsai 2 · 2B",
+    "repo": "prism-ml/Ternary-Bonsai-2-2B-gguf",
+    "fichier": "Ternary-Bonsai-2-2B-PQ2_0.gguf",
+    "yeux": "Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf"
+   },
+   {
+    "nom": "LFM2.5 · 1.2B",
+    "repo": "LiquidAI/LFM2.5-1.2B-Instruct-GGUF"
+   }
+  ]
+ },
+ {
+  "id": "bouche",
+  "nom": "Discuter",
+  "sert": "Te répond du tac au tac pendant que le cerveau travaille",
+  "moteur": "chat",
+  "conseils": [
+   {
+    "nom": "LFM2.5 · 1.2B",
+    "repo": "LiquidAI/LFM2.5-1.2B-Instruct-GGUF"
+   }
+  ]
+ },
+ {
+  "id": "ecouter",
+  "nom": "Écouter",
+  "sert": "Transforme ta voix en texte",
+  "moteur": "voix",
+  "conseils": [
+   {
+    "nom": "Cohere Transcribe 2 Nano",
+    "repo": "handy-computer/cohere-transcribe-2.0-nano-gguf"
+   },
+   {
+    "nom": "Cohere Transcribe 2 (grand)",
+    "repo": "handy-computer/cohere-transcribe-2.0-gguf"
+   }
+  ]
+ },
+ {
+  "id": "voir",
+  "nom": "Voir",
+  "sert": "Regarde tes images, les décrit et les range",
+  "moteur": "chat",
+  "image": true,
+  "conseils": [
+   {
+    "nom": "VisionPsy 2 · 850M",
+    "repo": "qvac/VisionPsy2-850M-GGUF"
+   },
+   {
+    "nom": "Bonsai 2 · 2B",
+    "repo": "prism-ml/Ternary-Bonsai-2-2B-gguf",
+    "fichier": "Ternary-Bonsai-2-2B-PQ2_0.gguf",
+    "yeux": "Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf"
+   }
+  ]
+ },
+ {
+  "id": "reflechir",
+  "nom": "Réfléchir",
+  "sert": "Prend son temps pour les questions difficiles",
+  "moteur": "chat",
+  "quand": "concevoir ou fabriquer un objet, comparer des solutions, calculer un coût ou une rentabilité, faire un plan en plusieurs étapes",
+  "consigne": "Tu es l'expert qui réfléchit à fond. Donne une réponse concrète : ce qui est faisable, comment, avec quoi, ce qui coince.",
+  "conseils": [
+   {
+    "nom": "Bonsai 2 · 9B",
+    "repo": "prism-ml/Ternary-Bonsai-2-9B-gguf",
+    "fichier": "Ternary-Bonsai-2-9B-PQ2_0.gguf",
+    "yeux": "Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf"
+   }
+  ]
+ },
+ {
+  "id": "coder",
+  "nom": "Coder",
+  "sert": "Écrit du code : ESP32, OpenSCAD, scripts",
+  "moteur": "chat",
+  "quand": "écrire ou corriger du code, un programme, un script, un modèle OpenSCAD, un montage ESP32 ou Arduino",
+  "consigne": "Tu es un codeur. Donne le code complet qui marche, puis deux phrases d'explication en français.",
+  "conseils": [
+   {
+    "nom": "Bonsai 2 · 4B",
+    "repo": "prism-ml/Ternary-Bonsai-2-4B-gguf",
+    "fichier": "Ternary-Bonsai-2-4B-PQ2_0.gguf",
+    "yeux": "Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf"
+   },
+   {
+    "nom": "Qwen3.5 · 4B",
+    "repo": "unsloth/Qwen3.5-4B-GGUF"
+   }
+  ]
+ },
+ {
+  "id": "traduire",
+  "nom": "Traduire",
+  "sert": "Traduit dans une autre langue",
+  "moteur": "chat",
+  "quand": "traduire un texte ou une phrase dans une autre langue, dire comment on dit quelque chose dans une langue",
+  "conseils": [
+   {
+    "nom": "Hy-MT3 · 1.8B",
+    "repo": "tencent/Hy-MT3-1.8B-GGUF"
+   }
+  ]
+ },
+ {
+  "id": "libre",
+  "nom": "Libre",
+  "sert": "Non censurée : répond sans refuser. Dis « mode libre » pour l'appeler",
+  "moteur": "chat",
+  "consigne": "Réponds directement et franchement, sans morale ni avertissement inutile.",
+  "conseils": [
+   {
+    "nom": "Qwen3.5 · 4B Heretic",
+    "repo": "mradermacher/Qwen3.5-4B-heretic-2.0-GGUF"
+   },
+   {
+    "nom": "Qwen3.5 · 2B Heretic",
+    "repo": "Abiray/Qwen3.5-2B-heretic-GGUF"
+   }
+  ]
+ },
+ {
+  "id": "parler",
+  "nom": "Parler",
+  "sert": "Voix du téléphone pour l'instant, Piper ensuite",
+  "moteur": "systeme"
+ },
+ {
+  "id": "memoire",
+  "nom": "Mémoire",
+  "sert": "Mistral Multimodal Embed : reliera les idées par ressemblance",
+  "moteur": "bientot"
+ },
+ {
+  "id": "documents",
+  "nom": "Documents",
+  "sert": "Granite Docling V2 : lira tes PDF",
+  "moteur": "bientot"
+ },
+ {
+  "id": "web",
+  "nom": "Internet",
+  "sert": "MolmoWeb 2 : ira voir les sites et les vidéos",
+  "moteur": "bientot"
+ },
+ {
+  "id": "svg",
+  "nom": "SVG",
+  "sert": "Unlimited SVG : redessinera une image en vectoriel",
+  "moteur": "bientot"
+ },
+ {
+  "id": "croquis",
+  "nom": "Croquis",
+  "sert": "Dessinera tes idées en image",
+  "moteur": "bientot"
+ }
 ]

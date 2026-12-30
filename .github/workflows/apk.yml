@@ -1,6 +1,6 @@
 name: APK
 on:
-  push: { branches: [main], paths: ['app/**', 'web/**', '*.gradle', '.github/workflows/apk.yml'] }
+  push: { branches: [main], paths: ['app/**', 'web/**', 'natif/**', '*.gradle', '.github/workflows/apk.yml'] }
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: { group: apk, cancel-in-progress: false }
@@ -57,7 +57,7 @@ jobs:
       - name: Cache écoute et puce Adreno
         id: mo
         uses: actions/cache@v4
-        with: { path: moteurs, key: 'moteurs-${{ env.TAG }}-${{ env.ECOUTE }}-v1' }
+        with: { path: moteurs, key: 'moteurs-${{ env.TAG }}-${{ env.ECOUTE }}-v2' }
       - name: Compiler l'écoute (transcribe.cpp)
         if: steps.mo.outputs.cache-hit != 'true'
         run: |
@@ -65,11 +65,12 @@ jobs:
           sudo apt-get install -y -qq ninja-build || (sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build)
           NDK=$(ls -d $ANDROID_HOME/ndk/27.* | sort -V | tail -1); mkdir -p moteurs
           git init -q ec && (cd ec && git fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp $ECOUTE && git checkout -q FETCH_HEAD)
+          cp natif/ecoute.cpp ec/examples/cli/ && printf 'add_executable(ecoute ecoute.cpp)\ntarget_link_libraries(ecoute PRIVATE transcribe transcribe-common-example)\n' >> ec/examples/cli/CMakeLists.txt
           cmake -S ec -B ecb -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
             -DCMAKE_BUILD_TYPE=Release -DTRANSCRIBE_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16+i8mm -DGGML_LLAMAFILE=OFF
-          cmake --build ecb --target transcribe-cli
-          cp ecb/bin/transcribe-cli moteurs/libtranscribe_cli.so
-          $(find $NDK -name llvm-strip | head -1) moteurs/libtranscribe_cli.so; ls -la moteurs
+          cmake --build ecb --target transcribe-cli ecoute
+          cp ecb/bin/transcribe-cli moteurs/libtranscribe_cli.so; cp ecb/bin/ecoute moteurs/libecoute.so
+          $(find $NDK -name llvm-strip | head -1) moteurs/libtranscribe_cli.so moteurs/libecoute.so; ls -la moteurs
       - name: Compiler le module Adreno (OpenCL)
         if: steps.mo.outputs.cache-hit != 'true'
         continue-on-error: true

@@ -59,7 +59,12 @@ public class HubActivity extends Activity {
     private static final double TEMP_MAX = 43;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService travail = Executors.newSingleThreadExecutor(), reseau = Executors.newFixedThreadPool(3);
-    private final Moteur cerveau = new Moteur(18101), expert = new Moteur(18102);
+    private final Moteur cerveau = new Moteur(18101), expert = new Moteur(18102), bouche = new Moteur(18103);
+    private final Oreille oreille = new Oreille();
+    /** La bouche parle pendant que le cerveau travaille ; l'oreille a son propre fil. */
+    private final java.util.concurrent.ExecutorService aCote = java.util.concurrent.Executors.newSingleThreadExecutor(), ouie = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private String chargeB;
+    private volatile long finParole;
     private final Ecoute ecoute = new Ecoute();
     private String chargeC, chargeE;
     private WebView web;
@@ -234,10 +239,11 @@ public class HubActivity extends Activity {
 
     private void ordre(JSONObject o) throws Exception {
         switch (o.getString("a")) {
-            case "pret": vivante = true; envoyer(j("e", "idees", "l", idees.liste())); etat(); if (enAttente != null) { Intent i = enAttente; enAttente = null; recevoir(i); } trier(); break;
+            case "pret": vivante = true; envoyer(j("e", "idees", "l", idees.liste())); etat(); if (enAttente != null) { Intent i = enAttente; enAttente = null; recevoir(i); } reveiller(); proposerBouche(); trier(); break;
             case "etat": etat(); break;
             case "fond": cadre.setBackgroundColor(Color.argb((int) Math.round(255 * Math.max(0, Math.min(0.96, o.getDouble("v")))), 11, 14, 16)); break;
             case "ecoute": ecouter(o); break;
+            case "seul": ecoute.seul = true; break;
             case "finEcoute": ecoute.arreter(true); break;
             case "stop": toutStopper(); break;
             case "ecrire": poser(o); break;
@@ -269,7 +275,7 @@ public class HubActivity extends Activity {
             case "copier": getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("IA", o.getString("t"))); break;
             case "partager": startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, o.getString("t")), "Envoyer à Claude")); break;
             case "vibre": vibrer(o.getJSONArray("m")); break;
-            case "test": cerveau.arreter(); expert.arreter(); chargeC = chargeE = null; startActivity(new Intent(this, MainActivity.class)); break;
+            case "test": toutEteindre(); startActivity(new Intent(this, MainActivity.class)); break;
             case "recharger": ouvrirPage(false); break;
             case "oublier": synchronized (fil) { fil.clear(); } break;
             default: throw new IllegalArgumentException("Ordre inconnu : " + o.getString("a"));
@@ -420,7 +426,7 @@ public class HubActivity extends Activity {
             if (x != r && y != null && y.optString("repo").equals(m.optString("repo")) && y.optString("fichier").equals(m.optString("fichier"))) autre = x.optString("nom");
         }
         confirmer("Effacer " + m.optString("nom") + " du téléphone ?" + (autre.isEmpty() ? "" : " « " + autre + " » s'en sert aussi."), () -> {
-            cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
+            toutEteindre();
             for (String f : pieces(m)) {
                 String n = local(m.optString("repo"), f);
                 long id = prefs.getLong("dl:" + n, -1);
@@ -445,23 +451,26 @@ public class HubActivity extends Activity {
     // ------------------------------------------------------------------ faire tourner une IA
 
     /** Le cerveau reste en mémoire ; un seul spécialiste à la fois à côté. */
-    private Moteur charger(JSONObject r) throws Exception {
+    private synchronized Moteur charger(JSONObject r) throws Exception {
         if (temperature() > TEMP_MAX - 1) throw new IOException("Téléphone trop chaud, laisse-le refroidir un peu.");
         JSONObject m = r.getJSONObject("modele");
         String cle = m.getString("repo") + "/" + m.getString("fichier");
+        boolean b = r.getString("id").equals("bouche");
+        if (b && cle.equals(chargeB) && bouche.actif()) return bouche;
         if (cle.equals(chargeC) && cerveau.actif()) return cerveau;
         if (cle.equals(chargeE) && expert.actif()) return expert;
         boolean c = r.getString("id").equals("cerveau");
         File f = new File(dossier, local(m.getString("repo"), m.getString("fichier")));
         String y = m.isNull("yeux") ? "" : m.optString("yeux");
         File fy = y.isEmpty() ? null : new File(dossier, local(m.getString("repo"), y));
-        if (c) { cerveau.arreter(); chargeC = null; } else { expert.arreter(); chargeE = null; }
+        if (b) { bouche.arreter(); chargeB = null; } else if (c) { cerveau.arreter(); chargeC = null; } else { expert.arreter(); chargeE = null; }
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         getSystemService(ActivityManager.class).getMemoryInfo(mi);
-        if (mi.availMem < f.length() * 1.35 + 1.2e9) { if (c) { expert.arreter(); chargeE = null; } else { cerveau.arreter(); chargeC = null; } }
-        envoyer(j("e", "charge", "nom", r.getString("nom")));
-        File tmp = new File(getCacheDir(), c ? "c" : "x"); tmp.mkdirs();
-        Moteur q = c ? cerveau : expert;
+        if (mi.availMem < f.length() * 1.35 + 1.2e9) { if (c || b) { expert.arreter(); chargeE = null; } else { cerveau.arreter(); chargeC = null; } }
+        if (!b) envoyer(j("e", "charge", "nom", r.getString("nom")));
+        File tmp = new File(getCacheDir(), b ? "b" : c ? "c" : "x"); tmp.mkdirs();
+        Moteur q = b ? bouche : c ? cerveau : expert;
+        q.places = c ? 2 : 1;
         JSONObject a = accord(cle);
         File devin = a.optBoolean("devin") && pret(role("cerveau")) ? fichierCerveau() : null;
         long t0 = System.nanoTime();
@@ -470,8 +479,13 @@ public class HubActivity extends Activity {
             String l = q.journal();
             throw new IOException(m.optString("nom") + " ne démarre pas : " + e.getMessage() + "\n" + l.substring(Math.max(0, l.length() - 500)));
         }
-        if (c) chargeC = cle; else chargeE = cle;
+        if (b) chargeB = cle; else if (c) chargeC = cle; else chargeE = cle;
         mesure("réveil", nomIA(r), t0, 0, "");
+        // Les consignes fixes sont lues d'avance : la première phrase n'attend pas.
+        try {
+            if (b) q.discuter(new JSONArray().put(j("role", "system", "content", caractere(prefs.getInt("humour", 50), prefs.getInt("franchise", 90), prefs.getString("repris", "")))).put(j("role", "user", "content", "Salut")), 1, 0, null, null);
+            if (c) aiguiller(q, "Salut");
+        } catch (Exception tantPis) { /* seulement une avance */ }
         return q;
     }
 
@@ -480,9 +494,10 @@ public class HubActivity extends Activity {
         for (int i = 0; i < kv.length; i += 2) { p.put((String) kv[i], kv[i + 1]); q.put(kv[i]); }
         return j("type", "object", "properties", p, "required", q, "additionalProperties", false);
     }
-    private JSONObject remplir(Moteur m, String consigne, Object message, JSONObject schema, int max) throws Exception {
+    private JSONObject remplir(Moteur m, String consigne, Object message, JSONObject schema, int max) throws Exception { return remplir(m, consigne, message, schema, max, 0); }
+    private JSONObject remplir(Moteur m, String consigne, Object message, JSONObject schema, int max, int place) throws Exception {
         JSONArray a = new JSONArray().put(j("role", "system", "content", consigne)).put(j("role", "user", "content", message));
-        String s = m.discuter(a, max, 0.1, schema, null).texte;
+        String s = m.discuter(a, max, 0.1, schema, null, place).texte;
         if (coupe()) throw new Coupe();
         int i = s.indexOf('{'), k = s.lastIndexOf('}');
         if (i < 0 || k < i) throw new IOException("L'IA n'a pas répondu dans le bon format.");
@@ -525,7 +540,7 @@ public class HubActivity extends Activity {
         }
         ids.put("tache").put("idee").put("modifier").put("accorder");
         return remplir(m, consignes.getString("aiguillage").replace("{membres}", s.toString().trim()), "Message : " + t,
-            schema("membre", j("type", "string", "enum", ids)), 30).getString("membre");
+            schema("membre", j("type", "string", "enum", ids)), 30, 1).getString("membre");
     }
 
     // ------------------------------------------------------------------ conversation
@@ -535,6 +550,7 @@ public class HubActivity extends Activity {
         if (t.isEmpty()) return;
         toutStopper(); continu = o.optBoolean("continu"); parle = o.optBoolean("parle", true);
         final String image = bitmapQuestion; bitmapQuestion = null;
+        prefs.edit().putInt("humour", o.optInt("humour", 50)).putInt("franchise", o.optInt("franchise", 90)).putString("repris", repris(o)).apply();
         envoyer(j("e", "toi", "t", t));
         auTravail(() -> {
             try { repondre(t, o, image); }
@@ -550,7 +566,24 @@ public class HubActivity extends Activity {
         if (qui.isEmpty() && image != null) qui = pret(role("voir")) ? "voir" : "cerveau";
         if (qui.isEmpty()) qui = evident(t);
         if (!pret(c) && qui.isEmpty()) throw new IOException("Il me faut un cerveau. Ouvre IA, Cerveau, puis Télécharger.");
-        if (qui.isEmpty()) { Moteur k = charger(c); long t0 = System.nanoTime(); qui = aiguiller(k, t); mesure("choix", nomIA(c), t0, 0, qui); }
+        if (qui.equals("bouche")) qui = "cerveau";
+        if (image == null && b.matches("(?s)^\\W*(dis[- ]moi )?(il est quelle heure|quelle heure (il est|est-il)|on est quel jour|quel jour (on est|sommes-nous)|on est le combien).{0,12}$")) {
+            dire(new SimpleDateFormat(b.contains("heure") ? "'Il est' H 'h' mm" : "'On est' EEEE d MMMM", Locale.FRANCE).format(new Date()) + ".", "bouche"); return;
+        }
+        boolean rapide = image == null && pret(role("bouche"));
+        if (qui.isEmpty()) {
+            // La bouche prépare sa réponse pendant que le cerveau décide qui travaille.
+            Feu feu = null; java.util.concurrent.Future<?> f = null;
+            if (rapide) { final Feu x = feu = new Feu(); f = aCote.submit(() -> { bavarder(t, o, x); return null; }); }
+            try { Moteur k = charger(c); long t0 = System.nanoTime(); qui = aiguiller(k, t); mesure("choix", nomIA(c), t0, 0, qui); }
+            catch (Exception e) { if (feu == null || coupe()) { if (feu != null) feu.etat = 2; throw e; } qui = "cerveau"; }
+            if (feu != null) {
+                feu.etat = qui.equals("cerveau") ? 1 : 2;
+                if (feu.etat == 1) { try { f.get(); } catch (java.util.concurrent.ExecutionException e) { throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e; } return; }
+                bouche.couper();
+                if (feu.parle) { voix.stop(); restePhrases = 0; }
+            }
+        } else if (rapide && qui.equals("cerveau")) { bavarder(t, o, null); return; }
         if (coupe()) throw new Coupe();
 
         if (qui.equals("tache")) {
@@ -582,6 +615,13 @@ public class HubActivity extends Activity {
             parole(m, l, r, t, 900, 0.3);
             return;
         }
+        // Une phrase toute prête, dite tout de suite, pendant que l'expert se réveille et réfléchit.
+        String avant = "";
+        JSONArray am = consignes.getJSONObject("amorces").optJSONArray(qui);
+        if (r != c && am != null) {
+            avant = am.getString((int) (Math.random() * am.length()));
+            restePhrases = 1; lire(avant); envoyer(j("e", "mot", "t", avant, "qui", r.optString("nom")));
+        }
         m = charger(r);
         JSONArray l = new JSONArray();
         String s = consignes.getString("cerveau") + "\n" + consignes.getString("caractere").replace("{h}", "" + o.optInt("humour", 50)).replace("{f}", "" + o.optInt("franchise", 90))
@@ -591,37 +631,75 @@ public class HubActivity extends Activity {
         // Ce que l'appli sait du téléphone, donné seulement quand la question en parle.
         if (b.matches("(?s).*(\\broot|kernel ?su|shizuku|débogage|debogage|bootloader|termux|snapdragon|adreno|hexagon|\\bnpu\\b|\\bgpu\\b|\\bpuce\\b|vulkan|opencl).*")) s += "\n\n" + actif("savoir.md");
         if (!o.optString("contexte").isEmpty()) s += "\n\nCe que tu sais de lui :\n" + o.optString("contexte");
+        if (!avant.isEmpty()) s += "\n\n" + consignes.getString("suite").replace("{dit}", avant);
         l.put(j("role", "system", "content", s));
-        synchronized (fil) { for (int i = Math.max(0, fil.size() - 6); i < fil.size(); i++) l.put(fil.get(i)); }
+        synchronized (fil) { for (int i = r == c ? 0 : Math.max(0, fil.size() - 6); i < fil.size(); i++) l.put(fil.get(i)); }
         Object q = t;
         if (image != null) q = new JSONArray().put(j("type", "image_url", "image_url", j("url", "data:image/jpeg;base64," + image))).put(j("type", "text", "text", t));
         l.put(j("role", "user", "content", q));
-        parole(m, l, r, t, r == c ? 350 : 1600, r == c ? 0.6 : 0.4);
+        parole(m, l, r, t, r == c ? 350 : 1600, r == c ? 0.6 : 0.4, null, avant);
+    }
+
+    /** etat 0 : on attend le cerveau ; 1 : parle ; 2 : tais-toi, un autre s'en charge. */
+    private static final class Feu { volatile int etat; volatile boolean parle; final long limite = System.nanoTime() + 1200000000L; }
+
+    private String repris(JSONObject o) { for (String l : o.optString("contexte").split("\n")) if (l.startsWith("Il t'a déjà repris")) return l; return ""; }
+    private String caractere(int humour, int franchise, String repris) throws JSONException {
+        return consignes.getString("bouche") + (humour > 65 ? " Tu as de l'humour." : "") + (franchise > 60 ? " Tu dis franchement ce qui ne va pas." : "") + (repris.isEmpty() ? "" : "\n" + repris);
+    }
+
+    /** Du tac au tac. Les notes ne sont jointes que si la question en parle : moins à lire, plus vite dit. */
+    private void bavarder(String t, JSONObject o, Feu feu) throws Exception {
+        String b = t.toLowerCase(Locale.FRANCE);
+        StringBuilder n = new StringBuilder();
+        if (b.matches("(?s).*(à faire|tâche|aujourd|demain|ce soir|ce matin|journée|semaine|heure|date|quel jour|planning|agenda|liste|projet|rappel|prévu|avance).*")) {
+            n.append(new SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.FRANCE).format(new Date()));
+            for (String l : o.optString("contexte").split("\n")) if (l.startsWith("Tâches") || l.startsWith("Projets")) n.append(". Ses ").append(l.substring(0, 1).toLowerCase(Locale.FRANCE)).append(l.substring(1));
+        }
+        if (b.matches("(?s).*(\\bça\\b|cette|celle|celui|idée|\\bl[ae]\\b.{0,20}écran).*")) for (String l : o.optString("contexte").split("\n")) if (l.startsWith("Idée affichée")) n.append(n.length() > 0 ? ". " : "").append(l);
+        String q = n.length() == 0 ? t : "[" + n + "]\n" + t;
+        JSONObject r = role("bouche");
+        Moteur m = charger(r);
+        JSONArray l = new JSONArray().put(j("role", "system", "content", caractere(o.optInt("humour", 50), o.optInt("franchise", 90), repris(o))));
+        synchronized (fil) { for (JSONObject x : fil) l.put(x); }
+        parole(m, l.put(j("role", "user", "content", q)), r, q, 160, 0.4, feu, "");
     }
 
     /** Affiche au fil de l'eau et lit chaque phrase dès qu'elle est finie. */
-    private void parole(Moteur m, JSONArray l, JSONObject r, String question, int max, double chaleur) throws Exception {
+    private void parole(Moteur m, JSONArray l, JSONObject r, String question, int max, double chaleur) throws Exception { parole(m, l, r, question, max, chaleur, null, ""); }
+    private void parole(Moteur m, JSONArray l, JSONObject r, String question, int max, double chaleur, Feu feu, String avant) throws Exception {
         final int[] lu = {0};
         final long[] der = {0};
         final boolean code = r.optString("id").equals("coder");
-        restePhrases = 1;                                    // retenu jusqu'à la fin du texte
+        if (avant.isEmpty() && feu == null) restePhrases = 1;  // retenu jusqu'à la fin du texte
+        final String tete = avant.isEmpty() ? "" : avant + "\n";
         String nom = r.optString("nom");
         final long debut = System.nanoTime();
         final double[] premier = {0};
         Moteur.Reponse x = m.discuter(l, max, chaleur, null, tout -> {
             if (premier[0] == 0) premier[0] = (System.nanoTime() - debut) / 1e9;
             if (coupe()) return;
+            if (feu != null && !feu.parle) {
+                if (feu.etat == 2) throw new Coupe();
+                if (feu.etat == 0 && System.nanoTime() < feu.limite) return;
+                feu.parle = true; restePhrases = 1;
+            } else if (feu != null && feu.etat == 2) throw new Coupe();
             long t = System.nanoTime();
-            if (t - der[0] > 60e6) { der[0] = t; envoyer(j("e", "mot", "t", tout, "qui", nom)); }
+            if (t - der[0] > 60e6) { der[0] = t; envoyer(j("e", "mot", "t", tete + tout, "qui", nom)); }
             if (code) return;
-            for (int i = Math.max(lu[0] + 25, 0); i < tout.length() - 1; i++)
+            for (int i = lu[0] + (lu[0] == 0 ? 10 : 25); i < tout.length() - 1; i++)
                 if (".!?\n".indexOf(tout.charAt(i)) >= 0 && Character.isWhitespace(tout.charAt(i + 1))) { lire(tout.substring(lu[0], i + 1)); lu[0] = i + 1; i = lu[0] + 25; }
         });
         if (coupe()) throw new Coupe();
+        if (feu != null && !feu.parle) {                       // réponse prête avant la décision du cerveau
+            while (feu.etat == 0 && System.nanoTime() < feu.limite && !coupe()) Thread.sleep(10);
+            if (feu.etat == 2 || coupe()) throw new Coupe();
+            feu.parle = true; restePhrases = 1;
+        }
         if (x.texte.isEmpty()) throw new IOException(r.optString("nom") + " n'a rien répondu.");
-        synchronized (fil) { fil.add(j("role", "user", "content", question)); fil.add(j("role", "assistant", "content", x.texte.length() > 1500 ? x.texte.substring(0, 1500) : x.texte)); while (fil.size() > 12) fil.remove(0); }
+        synchronized (fil) { fil.add(j("role", "user", "content", question)); fil.add(j("role", "assistant", "content", x.texte.length() > 1500 ? x.texte.substring(0, 1500) : x.texte)); if (fil.size() > 16) fil.subList(0, 8).clear(); }   // par paquets : sinon l'IA relit tout à chaque phrase
         mesure("réponse", nomIA(r), debut, x.motsSec, String.format(Locale.FRANCE, "1er mot %.1f s", premier[0]));
-        envoyer(j("e", "fin", "t", x.texte, "qui", nom, "sec", x.totalSec, "vit", x.motsSec));
+        envoyer(j("e", "fin", "t", tete + x.texte, "qui", nom, "sec", x.totalSec, "vit", x.motsSec));
         if (code) lire("C'est prêt, le code est à l'écran."); else if (lu[0] < x.texte.length()) lire(x.texte.substring(lu[0]));
         phraseFinie();
     }
@@ -637,6 +715,7 @@ public class HubActivity extends Activity {
         s = s.replaceAll("[*_#`>|]", "").trim();
         if (!parle || !voixPrete || s.isEmpty() || coupe() || !voixHorsLigne()) return;
         synchronized (this) { restePhrases++; }
+        if (finParole > 0) { mesure("silence avant ma voix", "", finParole, 0, ""); finParole = 0; }
         if (voix.speak(s, TextToSpeech.QUEUE_ADD, null, "p" + System.nanoTime()) != TextToSpeech.SUCCESS) phraseFinie();
     }
     private void phraseFinie() {
@@ -646,11 +725,13 @@ public class HubActivity extends Activity {
         if (continu) ui.post(() -> { if (continu && attenteMicro != null) try { ecouter(attenteMicro); } catch (Exception e) { erreur(e); } });
     }
 
+    private void toutEteindre() { cerveau.arreter(); expert.arreter(); bouche.arreter(); oreille.arreter(); chargeC = chargeE = chargeB = null; }
+
     private void toutStopper() {
         activite = System.currentTimeMillis();
         tri = false;
         tour++; continu = false; restePhrases = 0;
-        ecoute.arreter(false); voix.stop(); cerveau.couper(); expert.couper();
+        ecoute.arreter(false); voix.stop(); cerveau.couper(); expert.couper(); bouche.couper();
     }
 
     /** L'IA change l'appli. Petites questions successives : les petits modèles s'y trompent bien moins. */
@@ -699,7 +780,7 @@ public class HubActivity extends Activity {
         String id = r.optString("id");
         List<JSONObject> tous = new ArrayList<>();
         tous.add(r.optJSONObject("modele")); tous.add(r.optJSONObject("precedent"));
-        if (!id.equals("libre")) for (int i = 0; i < roles.length(); i++) { JSONObject x = roles.optJSONObject(i); if (x.optString("moteur").equals("chat")) { tous.add(x.optJSONObject("modele")); tous.add(x.optJSONObject("precedent")); } }
+        if (!id.equals("libre")) for (int i = 0; i < roles.length(); i++) { JSONObject x = roles.optJSONObject(i); if (x.optString("moteur").equals("chat") && !x.optString("id").equals("bouche")) { tous.add(x.optJSONObject("modele")); tous.add(x.optJSONObject("precedent")); } }
         for (JSONObject m : tous) {
             if (m == null || vus.contains(cleDe(m)) || !pret(j("modele", m))) continue;
             boolean titulaire = !l.isEmpty() ? false : m == r.optJSONObject("modele");
@@ -840,7 +921,7 @@ public class HubActivity extends Activity {
         }
         if (l.isEmpty()) throw new IOException("Aucune IA installée à régler.");
         String libs = getApplicationInfo().nativeLibraryDir;
-        cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
+        toutEteindre();
         StringBuilder bilan = new StringBuilder("Réglage pour ce téléphone\n");
         File tmp = new File(getCacheDir(), "x"); tmp.mkdirs();
         List<Object[]> essais = new ArrayList<>();
@@ -893,20 +974,24 @@ public class HubActivity extends Activity {
         boolean auto = o.optBoolean("continu");
         envoyer(j("e", "ecoute"));
         // Le cerveau se réveille pendant que l'utilisateur parle.
-        if (pret(role("cerveau"))) auTravail(() -> { try { charger(role("cerveau")); } catch (Exception plusTard) { /* redemandé à la réponse */ } });
+        reveiller();
+        final Object[] brouillon = {-1, null};                 // jeton de la pause, et sa transcription en cours
         ecoute.commencer(new File(getCacheDir(), "dit.wav"), auto, new Ecoute.Suivi() {
             @Override public void niveau(double v) { envoyer(j("e", "niveau", "v", v)); }
             @Override public void erreur(String e) { HubActivity.this.erreur(new IOException(e)); envoyer(j("e", "pause")); }
-            @Override public void fini(File w, boolean parole) {
+            @Override public void pause(File w, int jeton) { brouillon[0] = jeton; brouillon[1] = ouie.submit(() -> transcrire(w)); }
+            @SuppressWarnings("unchecked")
+            @Override public void fini(File w, boolean parole, int jeton) {
+                finParole = System.nanoTime();
                 if (!parole) { mesure("écoute", "rien entendu", System.nanoTime(), 0, Ecoute.bilan); envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                 envoyer(j("e", "pense"));
                 auTravail(() -> {
                     try {
-                        JSONObject m = role("ecouter").getJSONObject("modele");
                         long t0 = System.nanoTime(); double dit = Math.max(0, w.length() - 44) / 32000.0;
-                        String t = Ecoute.transcrire(getApplicationInfo().nativeLibraryDir, new File(dossier, local(m.getString("repo"), m.getString("fichier"))), w, getCacheDir());
-                        w.delete();
-                        mesure("écoute", nomIA(role("ecouter")), t0, 0, String.format(Locale.FRANCE, "%.0f s de voix, ", dit) + Ecoute.bilan);
+                        boolean avance = brouillon[1] != null && (Integer) brouillon[0] == jeton;
+                        String t = (avance ? (java.util.concurrent.Future<String>) brouillon[1] : ouie.submit(() -> transcrire(w))).get();
+                        w.delete(); new File(getCacheDir(), "brouillon.wav").delete();
+                        mesure("écoute", nomIA(role("ecouter")), t0, 0, String.format(Locale.FRANCE, "%.0f s de voix, %s", dit, avance ? "prise d'avance, " : "") + Ecoute.bilan);
                         if (coupe()) return;
                         if (t.isEmpty()) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                         envoyer(j("e", "entendu", "t", t, "continu", auto));   // l'écran ajoute le contexte et renvoie « ecrire »
@@ -914,6 +999,28 @@ public class HubActivity extends Activity {
                 });
             }
         });
+    }
+
+    /** Tout ce qui sert à parler se charge pendant que l'utilisateur ouvre l'appli ou parle. */
+    private void reveiller() {
+        if (temperature() > TEMP_MAX - 2) return;
+        if (pret(role("cerveau"))) auTravail(() -> { try { charger(role("cerveau")); } catch (Exception plusTard) { /* redemandé à la réponse */ } });
+        if (pret(role("bouche"))) aCote.execute(() -> { try { charger(role("bouche")); } catch (Exception plusTard) { /* idem */ } });
+        if (pret(role("ecouter"))) ouie.execute(() -> { try { oreille.reveiller(getApplicationInfo().nativeLibraryDir, fichier(role("ecouter")), getCacheDir()); } catch (Exception plusTard) { /* idem */ } });
+    }
+    private File fichier(JSONObject r) { JSONObject m = r.optJSONObject("modele"); return new File(dossier, local(m.optString("repo"), m.optString("fichier"))); }
+    private String transcrire(File w) throws Exception {
+        String libs = getApplicationInfo().nativeLibraryDir;
+        try { return oreille.transcrire(libs, fichier(role("ecouter")), w, getCacheDir()); }
+        catch (IOException tombee) { android.util.Log.w("page", "oreille", tombee); return Ecoute.transcrire(libs, fichier(role("ecouter")), w, getCacheDir()); }
+    }
+
+    /** Le nouveau membre rapide : proposé une fois, jamais téléchargé tout seul. */
+    private void proposerBouche() {
+        JSONObject r = role("bouche");
+        if (r == null || pret(r) || !pret(role("cerveau")) || prefs.getBoolean("bouche", false) || !statut(r).optString("etat").equals("absent")) return;
+        prefs.edit().putBoolean("bouche", true).apply();
+        confirmer("Pour que je réponde du tac au tac : télécharger « Discuter », l'IA rapide qui parle pendant que le cerveau travaille ? (0,7 Go)", () -> telecharger(r));
     }
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
@@ -1034,8 +1141,8 @@ public class HubActivity extends Activity {
     }
     private final Runnable garde = new Runnable() {
         @Override public void run() {
-            if (temperature() >= TEMP_MAX && (cerveau.actif() || expert.actif())) {
-                toutStopper(); cerveau.arreter(); expert.arreter(); chargeC = chargeE = null;
+            if (temperature() >= TEMP_MAX && (cerveau.actif() || expert.actif() || bouche.actif())) {
+                toutStopper(); toutEteindre();
                 erreur(new IOException("Téléphone trop chaud : j'ai tout mis en pause.")); envoyer(j("e", "pause"));
             }
             examenDiscret();
@@ -1047,7 +1154,7 @@ public class HubActivity extends Activity {
     private void retour() { web.evaluateJavascript("window.__retour?__retour():false", v -> { if (!"true".equals(v)) moveTaskToBack(true); }); }
     @Override protected void onDestroy() {
         tour++; ui.removeCallbacksAndMessages(null); ecoute.arreter(false);
-        cerveau.arreter(); expert.arreter(); voix.shutdown(); travail.shutdownNow(); reseau.shutdownNow(); web.destroy();
+        toutEteindre(); aCote.shutdownNow(); ouie.shutdownNow(); voix.shutdown(); travail.shutdownNow(); reseau.shutdownNow(); web.destroy();
         super.onDestroy();
     }
 }

@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Micro vers fichier WAV, puis transcription locale par transcribe.cpp. Rien ne sort du téléphone. */
 final class Ecoute {
-    interface Suivi { void niveau(double v); void fini(File wav, boolean parole); void erreur(String e); }
+    interface Suivi { void niveau(double v); void pause(File wav, int jeton); void fini(File wav, boolean parole, int jeton); void erreur(String e); }
     private static final int HZ = 16000;
     private static final int[] ENTREES = {MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION,
         MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.CAMCORDER};
@@ -39,12 +39,14 @@ final class Ecoute {
 
     private volatile Thread fil;
     private volatile boolean garder;
+    /** Vrai : la phrase se termine toute seule après un silence. Faux tant que la boule est tenue. */
+    volatile boolean seul;
 
     /** auto : s'arrête tout seul après un silence qui suit de la parole. */
     void commencer(File wav, boolean auto, Suivi s) {
         arreter(false);
         Thread t = new Thread(() -> enregistrer(wav, auto, s), "micro");
-        garder = true; fil = t; t.start();
+        garder = true; seul = false; fil = t; t.start();
     }
 
     /** garde = false : jette l'enregistrement. */
@@ -56,7 +58,7 @@ final class Ecoute {
         Thread moi = Thread.currentThread();
         AudioRecord r = null;
         try {
-            int essai = 0;
+            int essai = 0; File brouillon = new File(wav.getParentFile(), "brouillon.wav");
             r = ouvrir(ENTREES[(bonne + essai) % ENTREES.length]);
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             short[] b = new short[800];                 // 50 ms
@@ -88,7 +90,11 @@ final class Ecoute {
                 o.write(bb.array());
                 if (auto && parole < 3) { total = 0; if (silence > 10) parole = 0; }
                 s.niveau(Math.min(1, 0.7 * q / Math.max(0.006, fort)));
-                if (auto && parole >= 3 && silence > 24) { fil = null; garder = true; }
+                if ((auto || seul) && parole >= 3) {
+                    // Première petite pause : on transcrit déjà. Si la voix reprend, ce brouillon est jeté.
+                    if (silence == 6) { ecrire(brouillon, monter(o.toByteArray())); s.pause(brouillon, parole); }
+                    if (silence >= 17 && fil == moi) { fil = null; garder = true; }
+                }
             }
             if (fil == moi) fil = null;
             if (!garder) return;
@@ -96,7 +102,7 @@ final class Ecoute {
             bilan = NOMS[bonne] + String.format(java.util.Locale.FRANCE, ", force %.4f", fort);
             // Appui manuel : on transcrit dès qu'il y a du son. Voix faible : on la remonte.
             ecrire(wav, monter(o.toByteArray()));
-            s.fini(wav, auto ? parole >= 3 : fort > 0.0012);
+            s.fini(wav, auto ? parole >= 3 : fort > 0.0012, parole);
         } catch (Exception e) { if (fil == moi) fil = null; s.erreur(e.getMessage()); }
         finally { if (r != null) fermer(r); }
     }

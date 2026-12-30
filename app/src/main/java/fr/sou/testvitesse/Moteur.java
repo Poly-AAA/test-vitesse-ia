@@ -43,7 +43,7 @@ final class Moteur {
         synchronized (journal) { journal.setLength(0); }
         List<String> c = new ArrayList<>(Arrays.asList(
             dossierLibs + "/libllama_server.so", "-m", modele.getPath(),
-            "-c", "8192", "-np", "1", "-t", "" + fils, "--host", "127.0.0.1", "--port", "" + port, "--api-key", cle, "--jinja"));
+            "-c", "" + 8192 * places, "-np", "" + places, "-t", "" + fils, "--host", "127.0.0.1", "--port", "" + port, "--api-key", cle, "--jinja"));
         if (yeux != null) c.addAll(Arrays.asList("--mmproj", yeux.getPath()));
         if (gpu) { c.addAll(Arrays.asList("-ngl", "99")); if (!puce.isEmpty()) c.addAll(Arrays.asList("--device", puce)); }
         else c.addAll(Arrays.asList("--device", "none", "-ngl", "0"));
@@ -112,13 +112,16 @@ final class Moteur {
         return r;
     }
 
-    interface Suite { void texte(String tout); }
+    interface Suite { void texte(String tout) throws IOException; }
+    /** Chaque place garde ses consignes déjà lues : changer de travail ne fait pas tout relire. */
+    int places = 1;
 
     /** Discussion au fil de l'eau. Avec un schéma, la réponse est forcément un JSON valide. */
-    Reponse discuter(JSONArray messages, int max, double chaleur, JSONObject schema, Suite suite) throws Exception {
+    Reponse discuter(JSONArray messages, int max, double chaleur, JSONObject schema, Suite suite) throws Exception { return discuter(messages, max, chaleur, schema, suite, 0); }
+    Reponse discuter(JSONArray messages, int max, double chaleur, JSONObject schema, Suite suite, int place) throws Exception {
         JSONObject corps = new JSONObject().put("messages", messages).put("max_tokens", max)
             .put("temperature", chaleur).put("top_p", 0.9).put("top_k", 20).put("stream", true)
-            .put("cache_prompt", true)
+            .put("cache_prompt", true).put("id_slot", Math.min(place, places - 1))
             .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
         if (schema != null) corps.put("response_format", new JSONObject().put("type", "json_schema")
             .put("json_schema", new JSONObject().put("name", "r").put("strict", true).put("schema", schema)));

@@ -42,21 +42,22 @@ def ev(noms,t,depuis=0):
         if l:return l[-1]
         time.sleep(1)
 photo('1depart')
-for r in ['cerveau','ecouter','voir']:pont({'a':'telecharger','role':r})
+IA=['cerveau','bouche','ecouter','voir']
+for r in IA:pont({'a':'telecharger','role':r})
 t0=time.time();et={}
 while time.time()-t0<900:
     pont({'a':'etat'});time.sleep(5);e=ev(['etat'],10)
     if e:et=dict(e['roles'])
-    if all(et.get(r,{}).get('etat')=='pret' for r in ['cerveau','ecouter','voir']):break
-ok('téléchargements par l\'appli',all(et.get(r,{}).get('etat')=='pret' for r in ['cerveau','ecouter','voir']),{r:et.get(r) for r in ['cerveau','ecouter','voir']});photo('2telecharge')
+    if all(et.get(r,{}).get('etat')=='pret' for r in IA):break
+ok('téléchargements par l\'appli',all(et.get(r,{}).get('etat')=='pret' for r in IA),{r:et.get(r) for r in IA});photo('2telecharge')
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
     n=len(dis());d=p.js('Date.now()');b=json.loads(p.js("JSON.stringify((r=>[r.x+r.width/2,r.y+r.height/2,innerWidth])(document.getElementById('orbe').getBoundingClientRect()))"))
     dens=float(p.js('devicePixelRatio'));haut=int(adb("shell dumpsys window | grep -m1 -o 'statusBars frame=.*' | grep -o '\\[[0-9]*,[0-9]*\\]' | tail -1 | tr -d '[]' | cut -d, -f2") or 0) or 136
     X,Y=int(b[0]*dens),int(b[1]*dens+haut);adb(f'shell input tap {X} {Y}');e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],(X,Y),flush=True)
-    time.sleep(1);sh(f'paplay /tmp/v{i}.wav',30);nv=p.js(f"Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.6);adb(f'shell input tap {X} {Y}')
+    time.sleep(1);sh(f'paplay /tmp/v{i}.wav',30);nv=p.js(f"Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
     e=ev(['fin','erreur','muet','module'],400,d);time.sleep(3);l=dis()[n:]
-    print('     niveau micro max',nv,'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(1)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
+    print('     niveau micro max',nv,'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
     return e,l,d
 e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',e and e['e']=='fin' and any('condensateur' in x['t'].lower() for x in l if x['q']=='moi'),l);photo('3question')
 e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
@@ -67,6 +68,7 @@ def ecrire(t,**k):
 e,l=ecrire("Note cette idée : une lampe faite avec un vieux casque de moto");ok('idée gardée',e and e['e']=='fin' and p.js("__t().N.length")>=1,l)
 for r in['cerveau','voir']:
     d=p.js('Date.now()');pont({'a':'examen','role':r});e=ev(['fin','erreur'],900,d);ok('examen '+r,e and e['e']=='fin',e and e.get('t'));photo('5examen_'+r)
+e,l,d=dire("Pourquoi le carbone est si solide ?",4);ok('réponse du tac au tac',e and e['e']=='fin' and e.get('qui')=='Discuter',l);photo('6tac')
 ok('toujours vivante',bool(adb(f'shell pidof {P}')))
 print('== journal');print('\n'.join(x for x in adb('logcat -d').split('\n') if any(k in x for k in['AndroidRuntime','I page','W page','FATAL','FortifyRuntime',' DEBUG ']))[-5000:])
 print('RATÉS :',rate or 'aucun');sys.exit(bool(rate))

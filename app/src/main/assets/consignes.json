@@ -36,6 +36,10 @@
   [
    "openscad|esp32.{0,30}code|code.{0,40}(esp32|arduino|python|javascript)|^(écris|fais|corrige|code)(-moi)? (un |le |du |ce )?(code|script|programme)",
    "coder"
+  ],
+  [
+   "^(salut|coucou|bonjour|bonsoir|hello|merci|ok|d'accord|ça va|c'est bon|super|cool)\\b.{0,18}$|^(t'es qui|tu es qui|t'en penses quoi|tu penses quoi|c'est quoi|c'est qui|pourquoi|raconte|qu'est-ce que (c'est|j'ai à faire)|il me reste quoi)\\b",
+   "cerveau"
   ]
  ],
  "mod_reglage": "Choisis le réglage à changer et sa nouvelle valeur.\ntaille : taille des images d'idées. fil : épaisseur des fils. glitch : parasites. sombre : noirceur du fond. humour. franchise. Ces réglages vont de 0 à 100 ; pour « plus », ajoute environ 25, pour « moins », enlève environ 25.\nson, vibre (vibrations), tele (lignes d'écran), parle (voix) : 0 pour couper, 1 pour remettre.\nValeurs actuelles : {S}",
@@ -68,6 +72,20 @@
  },
  "trad": "^\\s*(s'il te plaît,? )?(comment (on dit|dit-on|dire|tu dis|ça se dit)|ça se dit comment|c'est quoi|traduis(-moi| moi)?|traduire|traduction( de)?|je (voudrais|veux|voudrai)|tu peux (me )?(traduire|dire)|dis(-moi| moi)?|écris(-moi)?)?\\s*((ce|le|cette|la) (texte|phrase|mot|message)|ça)?\\s*[:,]?\\s*",
  "bouche": "Tu es l'assistant de l'utilisateur, dans son téléphone. Tu lui parles à voix haute, en français, comme un pote : tu dis « tu ». Réponds en une ou deux phrases courtes, la réponse d'abord. Pas de politesse, pas de liste, pas d'emoji. Ne finis pas par une question. Si tu ne sais pas, dis « je sais pas ». N'invente ni chiffre, ni prix, ni action que tu n'as pas faite. Quand le message contient des notes entre crochets, sers-t'en seulement si la question en parle.",
- "amorce": "L'utilisateur pose une question qui demande de réfléchir. Un autre va y répondre en détail. Toi, tu réagis tout de suite en une seule phrase de moins de quinze mots : dis ce que tu vas regarder. Pas de réponse, pas de chiffre, pas de question. Tu dis « tu ».",
- "suite": "Tu viens de lui dire à voix haute : « {dit} ». Enchaîne directement avec la vraie réponse, sans répéter cette phrase ni saluer. Phrases courtes, elles seront lues à voix haute. Commence par la conclusion."
+ "suite": "Tu viens de lui dire à voix haute : « {dit} ». Enchaîne directement avec la vraie réponse, sans répéter cette phrase ni saluer. Phrases courtes, elles seront lues à voix haute. Commence par la conclusion.",
+ "amorces": {
+  "reflechir": [
+   "Attends, je creuse ça.",
+   "Bonne question, je pose tout à plat.",
+   "Je réfléchis à fond, deux secondes.",
+   "Ok, je fais le tour du sujet."
+  ],
+  "coder": [
+   "Ok, j'écris ça.",
+   "Je te code ça."
+  ],
+  "libre": [
+   "Ok, je réponds sans filtre."
+  ]
+ }
 }
