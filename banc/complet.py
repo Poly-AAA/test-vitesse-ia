@@ -2,7 +2,7 @@
 import base64,json,os,subprocess,sys,time,urllib.request,websocket
 P='fr.sou.testvitesse';rate=[]
 def sh(c,t=120):
-    try:return subprocess.run(c,shell=True,capture_output=True,text=True,timeout=t).stdout.strip()
+    try:return subprocess.run(c,shell=True,capture_output=True,text=True,errors='replace',timeout=t).stdout.strip()
     except subprocess.TimeoutExpired:return ''
 adb=lambda c,t=120:sh('adb '+c,t)
 def ok(t,v,d=''):print(('ok   ' if v else 'RATE ')+t,str(d)[:600],flush=True);v or rate.append(t)
@@ -83,7 +83,7 @@ def dire(t,i):
     return e,l,d
 e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',e and e['e']=='fin' and any('condensateur' in x['t'].lower() for x in l if x['q']=='moi'),l);photo('3question')
 e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
-e,l,d=dire("Mets le fond plus sombre.",3);ok('elle se modifie',e and e['e']=='module' and e.get('reglages',{}).get('sombre',0)>62,e or l);photo('4modifie')
+e,l,d=dire("Mets le fond plus sombre.",3);ok('elle se modifie',e and e['e']=='module' and e.get('reglages',{}).get('sombre',0)>62,[l,e and e.get('e')]);photo('4modifie')
 p.js("[...document.querySelectorAll('#pan button')].find(b=>b.textContent==='Garder')?.click()")
 def ecrire(t,**k):
     n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],240,d);time.sleep(1);return e,dis()[n:]

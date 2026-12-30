@@ -600,6 +600,7 @@ public class HubActivity extends Activity {
 
         if (qui.equals("tache")) {
             JSONObject a = remplir(charger(c), consignes.getString("tache"), "Message : " + t, schema("titre", TXT, "jour", NB, "heure", NB), 80);
+            dater(a, b);
             envoyer(a.put("e", "tache")); dire("C'est noté : " + a.optString("titre") + ".", "cerveau"); return;
         }
         if (qui.equals("idee")) {
@@ -650,6 +651,18 @@ public class HubActivity extends Activity {
         if (image != null) q = new JSONArray().put(j("type", "image_url", "image_url", j("url", "data:image/jpeg;base64," + image))).put(j("type", "text", "text", t));
         l.put(j("role", "user", "content", q));
         parole(m, l, r, t, r == c ? 350 : 1600, r == c ? 0.6 : 0.4, null, avant);
+    }
+
+    /** L'heure et le jour dits clairement se lisent sans IA : jamais d'erreur là-dessus. */
+    private static void dater(JSONObject a, String b) throws JSONException {
+        java.util.regex.Matcher h = java.util.regex.Pattern.compile("\\b(?:à|vers|pour) (\\d{1,2}) ?(?:h\\b|h\\d|heures?)").matcher(b);
+        if (h.find() && Integer.parseInt(h.group(1)) < 24) { int n = Integer.parseInt(h.group(1)); a.put("heure", n < 12 && b.matches("(?s).*(ce soir|du soir|après-midi).*") ? n + 12 : n); }
+        else if (b.contains("à midi")) a.put("heure", 12);
+        if (b.matches("(?s).*(après-demain|la semaine prochaine|\\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\b).*")) a.put("jour", 2);
+        else if (b.contains("demain")) a.put("jour", 1);
+        else if (b.matches("(?s).*(aujourd|ce soir|ce matin|cet après-midi|tout à l'heure).*")) a.put("jour", 0);
+        String t = a.optString("titre").replaceFirst("(?i)^(rappelle|fais)-moi (penser )?(de |d'|à )", "");
+        if (!t.isEmpty()) a.put("titre", t.substring(0, 1).toUpperCase(Locale.FRANCE) + t.substring(1));
     }
 
     /** etat 0 : on attend le cerveau ; 1 : parle ; 2 : tais-toi, un autre s'en charge. */
