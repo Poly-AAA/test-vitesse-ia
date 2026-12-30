@@ -1,0 +1,72 @@
+"""La vraie appli, les vraies IA, une vraie voix dans le micro : du téléchargement jusqu'à la réponse."""
+import base64,json,os,subprocess,sys,time,urllib.request,websocket
+P='fr.sou.testvitesse';rate=[]
+def sh(c,t=120):
+    try:return subprocess.run(c,shell=True,capture_output=True,text=True,timeout=t).stdout.strip()
+    except subprocess.TimeoutExpired:return ''
+adb=lambda c,t=120:sh('adb '+c,t)
+def ok(t,v,d=''):print(('ok   ' if v else 'RATE ')+t,str(d)[:600],flush=True);v or rate.append(t)
+def photo(n):sh(f'adb exec-out screencap -p > /tmp/{n}.png; convert /tmp/{n}.png -resize 300x -quality 60 /tmp/{n}.jpg');print('PHOTO',n,base64.b64encode(open(f'/tmp/{n}.jpg','rb').read()).decode() if os.path.exists(f'/tmp/{n}.jpg') else '',flush=True)
+print(adb('install -r a.apk',400));adb('shell settings put global hide_error_dialogs 1');adb(f'shell pm grant {P} android.permission.RECORD_AUDIO');adb('emu avd hostmicon')
+time.sleep(30);adb('logcat -c');adb(f'shell am start -W -n {P}/.HubActivity');time.sleep(12)
+class Page:
+    def __init__(s):s.n=0;s.go()
+    def go(s):
+        for _ in range(20):
+            pid=adb(f'shell pidof {P}').split(' ')[0]
+            adb(f'forward tcp:9222 localabstract:webview_devtools_remote_{pid}')
+            try:
+                u=json.load(urllib.request.urlopen('http://127.0.0.1:9222/json',timeout=5))[0]['webSocketDebuggerUrl'];s.w=websocket.create_connection(u,timeout=60,suppress_origin=True);return
+            except Exception as e:last=e;time.sleep(2)
+        raise SystemExit('page introuvable '+repr(last))
+    def js(s,e):
+        for k in range(2):
+            try:
+                s.n+=1;s.w.send(json.dumps({'id':s.n,'method':'Runtime.evaluate','params':{'expression':e,'returnByValue':True}}))
+                while True:
+                    m=json.loads(s.w.recv())
+                    if m.get('id')==s.n:
+                        r=m['result'];
+                        if 'exceptionDetails' in r:raise RuntimeError(r['exceptionDetails'].get('exception',{}).get('description','')[:300])
+                        return r['result'].get('value')
+            except (OSError,websocket.WebSocketException):
+                if k:raise
+                s.go()
+p=Page();pont=lambda o:p.js('Pont.dire('+json.dumps(json.dumps(o))+')')
+p.js("window.EV=[];const v0=window.__pont;window.__pont=h=>{EV.push({q:Date.now(),...h,l:undefined,roles:h.roles?h.roles.map(r=>[r.id,r.s]):undefined});if(EV.length>1500)EV.splice(0,500);v0(h)}")
+dis=lambda:json.loads(p.js("JSON.stringify((JSON.parse(localStorage.appli1||'{}').dis)||[])"))
+def ev(noms,t,depuis=0):
+    fin=time.time()+t
+    while time.time()<fin:
+        l=json.loads(p.js(f"JSON.stringify(EV.filter(e=>{json.dumps(noms)}.includes(e.e)&&e.q>{depuis}))"))
+        if l:return l[-1]
+        time.sleep(1)
+photo('1depart')
+for r in ['cerveau','ecouter','voir']:pont({'a':'telecharger','role':r})
+t0=time.time();et={}
+while time.time()-t0<900:
+    pont({'a':'etat'});time.sleep(5);e=ev(['etat'],10)
+    if e:et=dict(e['roles'])
+    if all(et.get(r,{}).get('etat')=='pret' for r in ['cerveau','ecouter','voir']):break
+ok('téléchargements par l\'appli',all(et.get(r,{}).get('etat')=='pret' for r in ['cerveau','ecouter','voir']),{r:et.get(r) for r in ['cerveau','ecouter','voir']});photo('2telecharge')
+def dire(t,i):
+    subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
+    n=len(dis());d=p.js('Date.now()');b=json.loads(p.js("JSON.stringify((r=>[r.x+r.width/2,r.y+r.height/2,innerWidth])(document.getElementById('orbe').getBoundingClientRect()))"))
+    dens=float(p.js('devicePixelRatio'));haut=int(adb("shell dumpsys window | grep -m1 -o 'statusBars frame=.*' | grep -o '\\[[0-9]*,[0-9]*\\]' | tail -1 | tr -d '[]' | cut -d, -f2") or 0) or 136
+    X,Y=int(b[0]*dens),int(b[1]*dens+haut);adb(f'shell input tap {X} {Y}');e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],(X,Y),flush=True)
+    time.sleep(1);sh(f'paplay /tmp/v{i}.wav',30);nv=p.js(f"Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.6);adb(f'shell input tap {X} {Y}')
+    e=ev(['fin','erreur','muet','module'],400,d);time.sleep(3);l=dis()[n:]
+    print('     niveau micro max',nv,'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(1)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
+    return e,l,d
+e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',e and e['e']=='fin' and any('condensateur' in x['t'].lower() for x in l if x['q']=='moi'),l);photo('3question')
+e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
+e,l,d=dire("Mets le fond plus sombre.",3);ok('elle se modifie',e and e['e']=='module' and e.get('reglages',{}).get('sombre',0)>62,e or l);photo('4modifie')
+p.js("[...document.querySelectorAll('#pan button')].find(b=>b.textContent==='Garder')?.click()")
+def ecrire(t,**k):
+    n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],500,d);time.sleep(1);return e,dis()[n:]
+e,l=ecrire("Note cette idée : une lampe faite avec un vieux casque de moto");ok('idée gardée',e and e['e']=='fin' and p.js("__t().N.length")>=1,l)
+for r in['cerveau','voir']:
+    d=p.js('Date.now()');pont({'a':'examen','role':r});e=ev(['fin','erreur'],900,d);ok('examen '+r,e and e['e']=='fin',e and e.get('t'));photo('5examen_'+r)
+ok('toujours vivante',bool(adb(f'shell pidof {P}')))
+print('== journal');print('\n'.join(x for x in adb('logcat -d').split('\n') if any(k in x for k in['AndroidRuntime','I page','W page','FATAL','FortifyRuntime',' DEBUG ']))[-5000:])
+print('RATÉS :',rate or 'aucun');sys.exit(bool(rate))
