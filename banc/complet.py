@@ -66,12 +66,18 @@ def sonde():
     adb(f'shell cp {m} /data/local/tmp/m.gguf',200)
     t0=time.time();o=adb("shell 'cd /data/local/tmp; date +%T; (echo /data/local/tmp/s.wav; echo /data/local/tmp/s.wav) | LD_LIBRARY_PATH="+lib+" timeout 200 "+lib+"/libecoute.so m.gguf 4 2>&1 | while read l; do echo $(date +%T) $l; done | tail -14; rm m.gguf'",230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
     print('     journal oreille',adb(f'shell run-as {P} tail -5 cache/oreille.log')[-500:],flush=True)
-sonde()
+def tourne():
+    adb('root');time.sleep(3)
+    print('     tourne :',adb('shell "ps -A -o PID,STAT,PCPU,RSS,WCHAN,ARGS | grep -E \'llama|ecoute.so|testvitesse\' | grep -v grep"')[:1500],flush=True)
+    a=adb(f'shell "debuggerd -j $(adb shell pidof {P} | cut -d" " -f1)"') if 0 else adb('shell debuggerd -j '+adb(f'shell pidof {P}').split(' ')[0],60)
+    for b in a.split('\n\n'):
+        if 'fr.sou.testvitesse' in b or '"main"' in b:print('     PILE '+'\n       '.join(b.strip().split('\n')[:16]),flush=True)
+    for x in adb('shell pidof libllama_server.so').split():print('     MOTEUR',x,adb('shell debuggerd -b '+x,60)[:2600],flush=True)
+    p.go()
 p.js("window.N0=EV.length;__pont({e:'pause'})");pont({'a':'pret'})
 t0=time.time()
-while time.time()-t0<240 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
-time.sleep(45);print('     réveil',f'{time.time()-t0:.0f}s',flush=True)
-def tourne():print('     tourne :',adb('shell "top -b -n 1 -m 6 -o PID,%CPU,RES,CMDLINE | tail -6"')[:700],flush=True)
+while time.time()-t0<100 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
+time.sleep(5);print('     réveil',f'{time.time()-t0:.0f}s',p.js("EV.filter(e=>e.quoi==='réveil').length"),flush=True);tourne()
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
     sh(f'ffmpeg -loglevel error -y -i /tmp/v{i}.wav -af adelay=600 -ar 16000 -ac 1 -f s16le /tmp/m{i}.raw; adb push /tmp/m{i}.raw /data/local/tmp/micro.raw; adb shell chmod 644 /data/local/tmp/micro.raw')
