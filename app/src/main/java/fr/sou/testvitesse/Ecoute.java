@@ -46,12 +46,18 @@ final class Ecoute {
     void commencer(File wav, boolean auto, Suivi s) {
         arreter(false);
         Thread t = new Thread(() -> enregistrer(wav, auto, s), "micro");
-        garder = true; seul = false; fil = t; t.start();
+        garder = true; seul = false; dits = 0; debut = System.currentTimeMillis(); fil = t; t.start();
     }
 
     /** garde = false : jette l'enregistrement. */
     void arreter(boolean garde) { garder = garde; fil = null; }
     boolean active() { return fil != null; }
+    private volatile int dits; private volatile long debut;
+    /** Boule relâchée. Rien dit encore et appui court : on continue d'écouter au lieu de jeter. Vrai si ça continue. */
+    boolean lacher() {
+        if (fil != null && dits < 3 && System.currentTimeMillis() - debut < 1500) { seul = true; return true; }
+        arreter(true); return false;
+    }
 
     @SuppressWarnings("MissingPermission")
     private void enregistrer(File wav, boolean auto, Suivi s) {
@@ -84,6 +90,7 @@ final class Ecoute {
                 }
                 if (!voix) bruit = bruit * 0.95 + q * 0.05;
                 if (voix) { parole++; silence = 0; } else silence++;
+                dits = parole;
                 total++;
                 // Écoute continue : on ne garde qu'une demi-seconde avant la parole.
                 if (auto && parole < 3 && o.size() > HZ) { byte[] a = o.toByteArray(); o.reset(); o.write(a, a.length - HZ, HZ); }

@@ -245,7 +245,7 @@ public class HubActivity extends Activity {
             case "fond": cadre.setBackgroundColor(Color.argb((int) Math.round(255 * Math.max(0, Math.min(0.96, o.getDouble("v")))), 11, 14, 16)); break;
             case "ecoute": ecouter(o); break;
             case "seul": ecoute.seul = true; break;
-            case "finEcoute": ecoute.arreter(true); break;
+            case "finEcoute": if (ecoute.lacher()) envoyer(j("e", "ecoute")); break;
             case "stop": toutStopper(); break;
             case "ecrire": poser(o); break;
             case "chercher": enReseau(() -> {

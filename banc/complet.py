@@ -47,8 +47,8 @@ def ev(noms,t,depuis=0):
 photo('1depart')
 IA=['cerveau','bouche','ecouter']
 pont({'a':'autoIA','k':'autoExamen','v':False})
-# Ce téléphone virtuel n'a pas de quoi calculer vite le 2B : la petite IA tient aussi le rôle de cerveau, on vérifie la chaîne, pas la justesse.
-pont({'a':'choisir','role':'cerveau','nom':'LFM2.5','repo':'LiquidAI/LFM2.5-1.2B-Instruct-GGUF','fichier':'LFM2.5-1.2B-Instruct-Q4_K_M.gguf','yeux':None,'go':.73,'prendre':False});time.sleep(2)
+# Ce téléphone virtuel calcule 20 fois moins vite qu'un vrai : une toute petite IA tient les deux rôles. On vérifie la chaîne, pas la justesse.
+[pont({'a':'choisir','role':r,'nom':'Petite','repo':'LiquidAI/LFM2-350M-GGUF','fichier':'LFM2-350M-Q4_K_M.gguf','yeux':None,'go':.23,'prendre':False}) for r in('cerveau','bouche')];time.sleep(2)
 for r in IA:pont({'a':'telecharger','role':r})
 t0=time.time();et={}
 while time.time()-t0<900:
@@ -67,7 +67,7 @@ def sonde():
     t0=time.time();o=adb("shell 'cd /data/local/tmp; date +%T; (echo /data/local/tmp/s.wav; echo /data/local/tmp/s.wav) | LD_LIBRARY_PATH="+lib+" timeout 200 "+lib+"/libecoute.so m.gguf 4 2>&1 | while read l; do echo $(date +%T) $l; done | tail -14; rm m.gguf'",230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
     print('     journal oreille',adb(f'shell run-as {P} tail -5 cache/oreille.log')[-500:],flush=True)
 sonde()
-p.js('location.reload()');time.sleep(8);p.js(CROCHET)
+p.js("window.N0=EV.length;__pont({e:'pause'})");pont({'a':'pret'})
 t0=time.time()
 while time.time()-t0<240 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
 time.sleep(45);print('     réveil',f'{time.time()-t0:.0f}s',flush=True)
