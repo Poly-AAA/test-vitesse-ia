@@ -1,0 +1,20 @@
+name: Concours de parole
+on:
+  push: { branches: [main], paths: ['banc/bouche.py', '.github/workflows/bouche.yml'] }
+  workflow_dispatch:
+env: { TAG: prism-b10772-e8fd209, ECOUTE: fcdf11ce393741db1bf7a84c9d3b6d74c6684866 }
+jobs:
+  banc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ninja-build && pip install -q pillow piper-tts
+      - name: Moteurs pour serveur
+        run: |
+          set -eu
+          curl -fsSL "https://api.github.com/repos/PrismML-Eng/llama.cpp/releases/tags/$TAG" | grep -o '"name": "[^"]*"' || true
+          curl -fsSLo l.tgz "https://github.com/PrismML-Eng/llama.cpp/releases/download/$TAG/llama-$TAG-bin-ubuntu-x64.tar.gz"
+          mkdir -p l && tar xzf l.tgz -C l
+          B=$(find $PWD/l -name llama-server -type f | head -1); echo "LLAMA=$B" >> $GITHUB_ENV; echo "LD_LIBRARY_PATH=$(dirname $B)" >> $GITHUB_ENV
+      - run: python3 banc/bouche.py
