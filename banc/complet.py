@@ -36,7 +36,7 @@ class Page:
         s.n+=1;s.w.send(json.dumps({'id':s.n,'method':m,'params':k}))
         while json.loads(s.w.recv()).get('id')!=s.n:pass
 p=Page();pont=lambda o:p.js('Pont.dire('+json.dumps(json.dumps(o))+')')
-p.js("window.EV=[];const v0=window.__pont;window.__pont=h=>{EV.push({q:Date.now(),...h,l:undefined,roles:h.roles?h.roles.map(r=>[r.id,r.s]):undefined});if(EV.length>1500)EV.splice(0,500);v0(h)}")
+CROCHET="window.EV=[];const v0=window.__pont;window.__pont=h=>{EV.push({q:Date.now(),...h,l:undefined,roles:h.roles?h.roles.map(r=>[r.id,r.s]):undefined});if(EV.length>1500)EV.splice(0,500);v0(h)}";p.js(CROCHET)
 dis=lambda:json.loads(p.js("JSON.stringify((JSON.parse(localStorage.appli1||'{}').dis)||[])"))
 def ev(noms,t,depuis=0):
     fin=time.time()+t
@@ -67,11 +67,15 @@ def sonde():
     t0=time.time();o=adb("shell 'cd /data/local/tmp; date +%T; (echo /data/local/tmp/s.wav; echo /data/local/tmp/s.wav) | LD_LIBRARY_PATH="+lib+" timeout 200 "+lib+"/libecoute.so m.gguf 4 2>&1 | while read l; do echo $(date +%T) $l; done | tail -14; rm m.gguf'",230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
     print('     journal oreille',adb(f'shell run-as {P} tail -5 cache/oreille.log')[-500:],flush=True)
 sonde()
+p.js('location.reload()');time.sleep(8);p.js(CROCHET)
+t0=time.time()
+while time.time()-t0<240 and int(p.js("EV.filter(e=>e.quoi==='réveil').length") or 0)<2:time.sleep(4)
+time.sleep(45);print('     réveil',f'{time.time()-t0:.0f}s',flush=True)
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
     sh(f'ffmpeg -loglevel error -y -i /tmp/v{i}.wav -af adelay=600 -ar 16000 -ac 1 -f s16le /tmp/m{i}.raw; adb push /tmp/m{i}.raw /data/local/tmp/micro.raw; adb shell chmod 644 /data/local/tmp/micro.raw')
     n=len(dis());d=p.js('Date.now()');b=json.loads(p.js("JSON.stringify((r=>[r.x+r.width/2,r.y+r.height/2,innerWidth])(document.getElementById('orbe').getBoundingClientRect()))"))
-    X,Y=b[0],b[1];p.cdp('Input.dispatchTouchEvent',type='touchStart',touchPoints=[{'x':X,'y':Y}]);time.sleep(.08);p.cdp('Input.dispatchTouchEvent',type='touchEnd',touchPoints=[]);e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],p.js('[et,innerWidth,innerHeight,document.hidden].join()'),flush=True)
+    X,Y=b[0],b[1];p.cdp('Input.dispatchTouchEvent',type='touchStart',touchPoints=[{'x':X,'y':Y}]);time.sleep(.08);p.cdp('Input.dispatchTouchEvent',type='touchEnd',touchPoints=[]);e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],p.js('[__t().et,innerWidth,innerHeight,document.hidden].join()'),flush=True)
     time.sleep(3);etat=p.js("document.getElementById('bulle').textContent");nv=p.js(f"EV.filter(e=>e.e==='niveau'&&e.q>{d}).length+' niveaux, max '+Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
     e=ev(['fin','erreur','muet','module'],60,d) or (tourne() or ev(['fin','erreur','muet','module'],140,d));time.sleep(3);l=dis()[n:]
     print('     ',time.strftime('%H:%M:%S'),nv,'| écran :',etat,'| force',p.js(f"JSON.stringify(EV.filter(e=>e.q>{d}&&e.quoi==='écoute').map(e=>e.note))"),'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)

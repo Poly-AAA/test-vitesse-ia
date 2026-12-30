@@ -62,7 +62,8 @@ public class HubActivity extends Activity {
     private final Moteur cerveau = new Moteur(18101), expert = new Moteur(18102), bouche = new Moteur(18103);
     private final Oreille oreille = new Oreille();
     /** La bouche parle pendant que le cerveau travaille ; l'oreille a son propre fil. */
-    private final java.util.concurrent.ExecutorService aCote = java.util.concurrent.Executors.newSingleThreadExecutor(), ouie = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService aCote = java.util.concurrent.Executors.newSingleThreadExecutor(), ouie = java.util.concurrent.Executors.newSingleThreadExecutor(),
+        reveil = java.util.concurrent.Executors.newSingleThreadExecutor(), attente = java.util.concurrent.Executors.newSingleThreadExecutor();
     private String chargeB;
     private volatile long finParole;
     private final Ecoute ecoute = new Ecoute();
@@ -451,7 +452,16 @@ public class HubActivity extends Activity {
     // ------------------------------------------------------------------ faire tourner une IA
 
     /** Le cerveau reste en mémoire ; un seul spécialiste à la fois à côté. */
-    private synchronized Moteur charger(JSONObject r) throws Exception {
+    private Moteur charger(JSONObject r) throws Exception {
+        // La bouche ne fait jamais la queue derrière le cerveau.
+        synchronized (r.getString("id").equals("bouche") ? bouche : cerveau) { return charger0(r); }
+    }
+    /** La bouche et le cerveau calculent en même temps : ils se partagent les cœurs au lieu de se gêner. */
+    private int fils(int n, boolean b, boolean c) {
+        if (b) n = Math.min(n, 3); else if (c && pret(role("bouche"))) n = Math.min(n, 4);
+        return Math.max(1, Math.min(n, Runtime.getRuntime().availableProcessors()));
+    }
+    private Moteur charger0(JSONObject r) throws Exception {
         if (temperature() > TEMP_MAX - 1) throw new IOException("Téléphone trop chaud, laisse-le refroidir un peu.");
         JSONObject m = r.getJSONObject("modele");
         String cle = m.getString("repo") + "/" + m.getString("fichier");
@@ -474,7 +484,7 @@ public class HubActivity extends Activity {
         JSONObject a = accord(cle);
         File devin = a.optBoolean("devin") && pret(role("cerveau")) ? fichierCerveau() : null;
         long t0 = System.nanoTime();
-        try { q.demarrer(getApplicationInfo().nativeLibraryDir, f, devin == null ? fy : null, a.isNull("puce") ? null : a.optString("puce"), a.optInt("fils", 6), devin, tmp); }
+        try { q.demarrer(getApplicationInfo().nativeLibraryDir, f, devin == null ? fy : null, a.isNull("puce") ? null : a.optString("puce"), fils(a.optInt("fils", 6), b, c), devin, tmp); }
         catch (Exception e) {
             String l = q.journal();
             throw new IOException(m.optString("nom") + " ne démarre pas : " + e.getMessage() + "\n" + l.substring(Math.max(0, l.length() - 500)));
@@ -985,17 +995,18 @@ public class HubActivity extends Activity {
                 finParole = System.nanoTime();
                 if (!parole) { mesure("écoute", "rien entendu", System.nanoTime(), 0, Ecoute.bilan); envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                 envoyer(j("e", "pense"));
-                auTravail(() -> {
+                final int moi = tour;
+                attente.execute(() -> {
                     try {
                         long t0 = System.nanoTime(); double dit = Math.max(0, w.length() - 44) / 32000.0;
                         boolean avance = brouillon[1] != null && (Integer) brouillon[0] == jeton;
                         String t = (avance ? (java.util.concurrent.Future<String>) brouillon[1] : ouie.submit(() -> transcrire(w))).get();
                         w.delete(); new File(getCacheDir(), "brouillon.wav").delete();
                         mesure("écoute", nomIA(role("ecouter")), t0, 0, String.format(Locale.FRANCE, "%.0f s de voix, %s", dit, avance ? "prise d'avance, " : "") + Ecoute.bilan);
-                        if (coupe()) return;
+                        if (moi != tour) return;
                         if (t.isEmpty()) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                         envoyer(j("e", "entendu", "t", t, "continu", auto));   // l'écran ajoute le contexte et renvoie « ecrire »
-                    } catch (Exception e) { HubActivity.this.erreur(e); envoyer(j("e", "pause")); }
+                    } catch (Exception e) { if (moi != tour) return; HubActivity.this.erreur(e); envoyer(j("e", "pause")); }
                 });
             }
         });
@@ -1004,7 +1015,7 @@ public class HubActivity extends Activity {
     /** Tout ce qui sert à parler se charge pendant que l'utilisateur ouvre l'appli ou parle. */
     private void reveiller() {
         if (temperature() > TEMP_MAX - 2) return;
-        if (pret(role("cerveau"))) auTravail(() -> { try { charger(role("cerveau")); } catch (Exception plusTard) { /* redemandé à la réponse */ } });
+        if (pret(role("cerveau"))) reveil.execute(() -> { try { charger(role("cerveau")); } catch (Exception plusTard) { /* redemandé à la réponse */ } });
         if (pret(role("bouche"))) aCote.execute(() -> { try { charger(role("bouche")); } catch (Exception plusTard) { /* idem */ } });
         if (pret(role("ecouter"))) ouie.execute(() -> { try { oreille.reveiller(getApplicationInfo().nativeLibraryDir, fichier(role("ecouter")), getCacheDir()); } catch (Exception plusTard) { /* idem */ } });
     }
@@ -1154,7 +1165,7 @@ public class HubActivity extends Activity {
     private void retour() { web.evaluateJavascript("window.__retour?__retour():false", v -> { if (!"true".equals(v)) moveTaskToBack(true); }); }
     @Override protected void onDestroy() {
         tour++; ui.removeCallbacksAndMessages(null); ecoute.arreter(false);
-        toutEteindre(); aCote.shutdownNow(); ouie.shutdownNow(); voix.shutdown(); travail.shutdownNow(); reseau.shutdownNow(); web.destroy();
+        toutEteindre(); aCote.shutdownNow(); ouie.shutdownNow(); reveil.shutdownNow(); attente.shutdownNow(); voix.shutdown(); travail.shutdownNow(); reseau.shutdownNow(); web.destroy();
         super.onDestroy();
     }
 }
