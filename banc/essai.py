@@ -88,9 +88,10 @@ def examen():
                     r=s.dis([{'role':'user','content':m}],60 if id in('traduire','voir') else 220,0);v=all(re.search(e,r,re.I|re.S) for e in q[1:])
                 b+=bool(v);v or print('     raté :',str(q[0])[:60],'→',r.replace('\n',' ')[:170])
             ok(f"examen {id}, {c['nom']} : {b}/{len(L)}",b>=len(L)*(.7 if i==0 else 0));s.fin()
-for n in sys.argv[1:] or['catalogue','ecoute','cerveau','traduire','voir','modifier','examen']:
-    print('==',n)
-    try:globals()[n]()
-    except SystemExit as e:ok(n,False,str(e))
-    except Exception as e:ok(n,False,repr(e)[:400])
-print('RATÉS :',rate if rate else 'aucun');sys.exit(bool(rate))
+if __name__=='__main__':
+    for n in sys.argv[1:] or['catalogue','ecoute','cerveau','traduire','voir','modifier','examen']:
+        print('==',n)
+        try:globals()[n]()
+        except SystemExit as e:ok(n,False,str(e))
+        except Exception as e:ok(n,False,repr(e)[:400])
+    print('RATÉS :',rate if rate else 'aucun');sys.exit(bool(rate))
