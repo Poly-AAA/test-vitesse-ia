@@ -87,7 +87,7 @@ window.__pont=h=>{switch(h.e){
   case'ecoute':tourP=[];etatV('ecoute');break;case'niveau':nivM=h.v;break;
   case'entendu':demander(h.t,'',h.continu);break;
   case'toi':noter('moi',h.t);texteB=h.t;etatV('pense');break;
-  case'pense':etatV('pense');break;case'pas':quiR='J\'essaie';texteB=h.t;etatV('repond');break;case'charge':chargeN=h.nom;etatV('pense');break;
+  case'pense':etatV('pense');break;case'pas':if(et==='pause'||et==='ecoute')break;quiR='J\'essaie';texteB=h.t;etatV('repond');break;case'charge':if(et!=='pense')break;chargeN=h.nom;etatV('pense');break;
   case'mot':chargeN='';quiR=h.qui;texteB=h.t;if(et!=='repond')secoue(.4);etatV('repond');if(pageK==='discussion'){const b=co.scrollHeight-co.scrollTop-co.clientHeight<90;if(!enC){enC=el('div','li');met(enC)}enC.textContent='';enC.append(el('small','',h.qui),document.createTextNode(h.t));if(b)co.scrollTop=1e9}break;
   case'meilleure':{const t=h.fait?`${h.nom} : je suis passée à ${h.ia}, meilleure à l'examen. L'ancienne reste en secours.`:`${h.nom} : ${h.ia} fait mieux à l'examen.`;noter('Examen',t);nouvE=[t,()=>membre(h.role)];note();break}
   case'examenDiscret':pont({a:'etat'});break;

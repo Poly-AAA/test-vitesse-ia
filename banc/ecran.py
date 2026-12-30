@@ -46,7 +46,7 @@ async def main():
     await pg.tap('#px');await pg.wait_for_timeout(200);await pg.tap('text=Nouveau membre');await pg.fill('input.ch','Imprimeur');await pg.fill('textarea.ch','régler une imprimante 3D');await pg.tap('text=Créer');await shot(400);ok('membre ajouté',await pg.locator('.lg',has_text='Imprimeur').count()==1)
     await pg.tap('#px');await pg.wait_for_timeout(300)
     bb=await pg.locator('#orbe').bounding_box();X,Y=bb['x']+bb['width']/2,bb['y']+bb['height']/2
-    await pg.touchscreen.tap(X,Y);await shot(300);ok('écoute',await J("__t().et")=='ecoute');await J("__pont({e:'niveau',v:.6})");await pg.touchscreen.tap(X,Y);await shot(500);ok('réponse vocale',await J("__t().et")=='repond');x=await dern('ecrire');ok('texte entendu envoyé avec réglages',x['t']=='bonjour toi' and x['humour']==60)
+    await pg.touchscreen.tap(X,Y);await shot(300);ok('écoute',await J("__t().et")=='ecoute');await J("__pont({e:'charge',nom:'Cerveau'});__pont({e:'pas',t:'question 1'})");ok('réveil du cerveau : écoute intacte',await J("__t().et")=='ecoute');await J("__pont({e:'niveau',v:.6})");await pg.touchscreen.tap(X,Y);await shot(500);ok('réponse vocale',await J("__t().et")=='repond');x=await dern('ecrire');ok('texte entendu envoyé avec réglages',x['t']=='bonjour toi' and x['humour']==60)
     await pg.wait_for_timeout(1300);ok('retour au calme',await J("__t().et")=='pause')
     await J("__pont({e:'tache',titre:'Acheter le transfo',jour:1,heure:10})");ok('tâche ajoutée',(await J("__t().taches"))[-1]['h']==10)
     await pg.tap('[data-p=perso]');await shot(300);await pg.tap('text=Briefing');await pg.wait_for_timeout(200);x=await dern('ecrire');ok('briefing connaît les tâches','Acheter le transfo' in x['contexte'])

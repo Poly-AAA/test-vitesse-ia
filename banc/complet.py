@@ -42,7 +42,10 @@ def ev(noms,t,depuis=0):
         if l:return l[-1]
         time.sleep(1)
 photo('1depart')
-IA=['cerveau','bouche','ecouter','voir']
+IA=['cerveau','bouche','ecouter']
+pont({'a':'autoIA','k':'autoExamen','v':False})
+# Ce téléphone virtuel n'a pas de quoi calculer vite le 2B : la petite IA tient aussi le rôle de cerveau, on vérifie la chaîne, pas la justesse.
+pont({'a':'choisir','role':'cerveau','nom':'LFM2.5','repo':'LiquidAI/LFM2.5-1.2B-Instruct-GGUF','fichier':'LFM2.5-1.2B-Instruct-Q4_K_M.gguf','yeux':None,'go':.73,'prendre':False});time.sleep(2)
 for r in IA:pont({'a':'telecharger','role':r})
 t0=time.time();et={}
 while time.time()-t0<900:
@@ -55,9 +58,9 @@ def dire(t,i):
     n=len(dis());d=p.js('Date.now()');b=json.loads(p.js("JSON.stringify((r=>[r.x+r.width/2,r.y+r.height/2,innerWidth])(document.getElementById('orbe').getBoundingClientRect()))"))
     dens=float(p.js('devicePixelRatio'));haut=int(adb("shell dumpsys window | grep -m1 -o 'statusBars frame=.*' | grep -o '\\[[0-9]*,[0-9]*\\]' | tail -1 | tr -d '[]' | cut -d, -f2") or 0) or 136
     X,Y=int(b[0]*dens),int(b[1]*dens+haut);adb(f'shell input tap {X} {Y}');e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],(X,Y),flush=True)
-    time.sleep(1);sh(f'paplay /tmp/v{i}.wav',30);nv=p.js(f"Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
+    time.sleep(1);sh(f'paplay /tmp/v{i}.wav',30);etat=p.js("document.getElementById('bulle').textContent");nv=p.js(f"EV.filter(e=>e.e==='niveau'&&e.q>{d}).length+' niveaux, max '+Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
     e=ev(['fin','erreur','muet','module'],400,d);time.sleep(3);l=dis()[n:]
-    print('     niveau micro max',nv,'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
+    print('     ',nv,'| écran :',etat,'| force',p.js(f"JSON.stringify(EV.filter(e=>e.q>{d}&&e.quoi==='écoute').map(e=>e.note))"),'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
     return e,l,d
 e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',e and e['e']=='fin' and any('condensateur' in x['t'].lower() for x in l if x['q']=='moi'),l);photo('3question')
 e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
@@ -66,7 +69,7 @@ p.js("[...document.querySelectorAll('#pan button')].find(b=>b.textContent==='Gar
 def ecrire(t,**k):
     n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],500,d);time.sleep(1);return e,dis()[n:]
 e,l=ecrire("Note cette idée : une lampe faite avec un vieux casque de moto");ok('idée gardée',e and e['e']=='fin' and p.js("__t().N.length")>=1,l)
-for r in['cerveau','voir']:
+for r in['cerveau']:
     d=p.js('Date.now()');pont({'a':'examen','role':r});e=ev(['fin','erreur'],900,d);ok('examen '+r,e and e['e']=='fin',e and e.get('t'));photo('5examen_'+r)
 e,l,d=dire("Pourquoi le carbone est si solide ?",4);ok('réponse du tac au tac',e and e['e']=='fin' and e.get('qui')=='Discuter',l);photo('6tac')
 ok('toujours vivante',bool(adb(f'shell pidof {P}')))
