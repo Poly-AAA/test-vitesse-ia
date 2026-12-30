@@ -32,6 +32,9 @@ class Page:
             except (OSError,websocket.WebSocketException):
                 if k:raise
                 s.go()
+    def cdp(s,m,**k):
+        s.n+=1;s.w.send(json.dumps({'id':s.n,'method':m,'params':k}))
+        while json.loads(s.w.recv()).get('id')!=s.n:pass
 p=Page();pont=lambda o:p.js('Pont.dire('+json.dumps(json.dumps(o))+')')
 p.js("window.EV=[];const v0=window.__pont;window.__pont=h=>{EV.push({q:Date.now(),...h,l:undefined,roles:h.roles?h.roles.map(r=>[r.id,r.s]):undefined});if(EV.length>1500)EV.splice(0,500);v0(h)}")
 dis=lambda:json.loads(p.js("JSON.stringify((JSON.parse(localStorage.appli1||'{}').dis)||[])"))
@@ -60,23 +63,24 @@ def sonde():
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f','/tmp/v0.wav'],input='Bonjour, il fait beau.',text=True,check=True,capture_output=True)
     sh('ffmpeg -loglevel error -y -i /tmp/v0.wav -ar 16000 -ac 1 /tmp/s.wav; adb push /tmp/s.wav /data/local/tmp/s.wav; adb shell chmod 644 /data/local/tmp/s.wav')
     lib=os.path.dirname(adb(f'shell pm path {P}').replace('package:',''))+'/lib/x86_64';m=adb(f'shell "ls /sdcard/Android/data/{P}/files/*cohere* /sdcard/Android/data/{P}/files/*/*cohere*" 2>/dev/null').split('\n')[0]
-    t0=time.time();o=adb(f'shell "run-as {P} sh -c \'cd cache; echo /data/local/tmp/s.wav | LD_LIBRARY_PATH={lib} timeout 200 {lib}/libecoute.so {m} 4 2>&1 | tail -12\'"',230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
+    adb(f'shell cp {m} /data/local/tmp/m.gguf',200)
+    t0=time.time();o=adb("shell 'cd /data/local/tmp; date +%T; (echo /data/local/tmp/s.wav; echo /data/local/tmp/s.wav) | LD_LIBRARY_PATH="+lib+" timeout 200 "+lib+"/libecoute.so m.gguf 4 2>&1 | while read l; do echo $(date +%T) $l; done | tail -14; rm m.gguf'",230);print('     écoute seule',f'{time.time()-t0:.0f}s',m[-40:],o[-900:],flush=True)
     print('     journal oreille',adb(f'shell run-as {P} tail -5 cache/oreille.log')[-500:],flush=True)
 sonde()
 def dire(t,i):
     subprocess.run([sys.executable,'-m','piper','-m','/tmp/fr_FR-siwis-medium.onnx','-c','/tmp/fr_FR-siwis-medium.onnx.json','-f',f'/tmp/v{i}.wav'],input=t,text=True,check=True,capture_output=True)
     sh(f'ffmpeg -loglevel error -y -i /tmp/v{i}.wav -af adelay=600 -ar 16000 -ac 1 -f s16le /tmp/m{i}.raw; adb push /tmp/m{i}.raw /data/local/tmp/micro.raw; adb shell chmod 644 /data/local/tmp/micro.raw')
     n=len(dis());d=p.js('Date.now()');b=json.loads(p.js("JSON.stringify((r=>[r.x+r.width/2,r.y+r.height/2,innerWidth])(document.getElementById('orbe').getBoundingClientRect()))"))
-    dens=float(p.js('devicePixelRatio'));haut=int(adb("shell dumpsys window | grep -m1 -o 'statusBars frame=.*' | grep -o '\\[[0-9]*,[0-9]*\\]' | tail -1 | tr -d '[]' | cut -d, -f2") or 0) or 136
-    X,Y=int(b[0]*dens),int(b[1]*dens+haut);adb(f'shell input tap {X} {Y}');e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],(X,Y),flush=True)
+    X,Y=b[0],b[1];p.cdp('Input.dispatchTouchEvent',type='touchStart',touchPoints=[{'x':X,'y':Y}]);time.sleep(.08);p.cdp('Input.dispatchTouchEvent',type='touchEnd',touchPoints=[]);e=ev(['ecoute','manque'],15,d);print('     écoute lancée',e and e['e'],p.js('[et,innerWidth,innerHeight,document.hidden].join()'),flush=True)
     time.sleep(3);etat=p.js("document.getElementById('bulle').textContent");nv=p.js(f"EV.filter(e=>e.e==='niveau'&&e.q>{d}).length+' niveaux, max '+Math.max(0,...EV.filter(e=>e.e==='niveau'&&e.q>{d}).map(e=>e.v))");time.sleep(.2)          # aucun second appui : la phrase doit se finir toute seule
-    e=ev(['fin','erreur','muet','module'],200,d);time.sleep(3);l=dis()[n:]
+    e=ev(['fin','erreur','muet','module'],60,d) or (tourne() or ev(['fin','erreur','muet','module'],140,d));time.sleep(3);l=dis()[n:]
     print('     ',time.strftime('%H:%M:%S'),nv,'| écran :',etat,'| force',p.js(f"JSON.stringify(EV.filter(e=>e.q>{d}&&e.quoi==='écoute').map(e=>e.note))"),'| suite :',p.js(f"EV.filter(e=>e.q>{d}&&!['niveau','mot','etat'].includes(e.e)).map(e=>e.e+(e.quoi?':'+e.quoi+' '+e.sec.toFixed(2)+'s '+(e.note||''):'')).join(' > ')"),flush=True)
     return e,l,d
 e,l,d=dire("C'est quoi un condensateur ?",1);ok('question à la voix, réponse',e and e['e']=='fin' and any('condensateur' in x['t'].lower() for x in l if x['q']=='moi'),l);photo('3question')
 e,l,d=dire("Rappelle-moi d'acheter le transformateur demain à dix heures.",2);T=json.loads(p.js("JSON.stringify(JSON.parse(localStorage.appli1).taches||[])"));ok('tâche dictée',any('transfo' in x['t'].lower() and x['j']==1 and x['h']==10 for x in T),[l,T])
 e,l,d=dire("Mets le fond plus sombre.",3);ok('elle se modifie',e and e['e']=='module' and e.get('reglages',{}).get('sombre',0)>62,e or l);photo('4modifie')
 p.js("[...document.querySelectorAll('#pan button')].find(b=>b.textContent==='Garder')?.click()")
+def tourne():print('     tourne :',adb('shell "top -b -n 1 -m 6 -o PID,%CPU,RES,CMDLINE | tail -6"')[:700],flush=True)
 def ecrire(t,**k):
     n=len(dis());d=p.js('Date.now()');pont({'a':'ecrire','t':t,'role':'','parle':False,'humour':50,'franchise':90,'contexte':'','reglages':'{}',**k});e=ev(['fin','erreur','module'],240,d);time.sleep(1);return e,dis()[n:]
 e,l=ecrire("Note cette idée : une lampe faite avec un vieux casque de moto");ok('idée gardée',e and e['e']=='fin' and p.js("__t().N.length")>=1,l)
