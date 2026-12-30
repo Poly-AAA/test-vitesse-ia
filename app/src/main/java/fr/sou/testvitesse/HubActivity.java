@@ -207,6 +207,14 @@ public class HubActivity extends Activity {
         String s = o.toString().replace("\u2028", " ").replace("\u2029", " ");
         ui.post(() -> { if (!isDestroyed()) web.evaluateJavascript("window.__pont&&__pont(" + s + ")", null); });
     }
+    /** Une mesure de performance, gardée par l'écran (Réglages, Performances). */
+    private void mesure(String quoi, String qui, long t0, double vit, String note) {
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(m);
+        envoyer(j("e", "mesure", "quoi", quoi, "qui", qui, "sec", (System.nanoTime() - t0) / 1e9, "vit", vit, "note", note, "temp", temperature(), "libre", m.availMem / 1e9));
+    }
+    private static String nomIA(JSONObject r) { JSONObject m = r == null ? null : r.optJSONObject("modele"); return m == null ? "" : m.optString("nom"); }
+
     private void erreur(Exception e) { envoyer(j("e", "erreur", "t", e.getMessage() == null ? e.toString() : e.getMessage())); }
 
     // ------------------------------------------------------------------ ordres venus de l'écran
@@ -435,12 +443,14 @@ public class HubActivity extends Activity {
         Moteur q = c ? cerveau : expert;
         JSONObject a = accord(cle);
         File devin = a.optBoolean("devin") && pret(role("cerveau")) ? fichierCerveau() : null;
+        long t0 = System.nanoTime();
         try { q.demarrer(getApplicationInfo().nativeLibraryDir, f, devin == null ? fy : null, a.isNull("puce") ? null : a.optString("puce"), a.optInt("fils", 6), devin, tmp); }
         catch (Exception e) {
             String l = q.journal();
             throw new IOException(m.optString("nom") + " ne démarre pas : " + e.getMessage() + "\n" + l.substring(Math.max(0, l.length() - 500)));
         }
         if (c) chargeC = cle; else chargeE = cle;
+        mesure("réveil", nomIA(r), t0, 0, "");
         return q;
     }
 
@@ -519,7 +529,7 @@ public class HubActivity extends Activity {
         if (qui.isEmpty() && image != null) qui = pret(role("voir")) ? "voir" : "cerveau";
         if (qui.isEmpty()) qui = evident(t);
         if (!pret(c) && qui.isEmpty()) throw new IOException("Il me faut un cerveau. Ouvre IA, Cerveau, puis Télécharger.");
-        if (qui.isEmpty()) qui = aiguiller(charger(c), t);
+        if (qui.isEmpty()) { Moteur k = charger(c); long t0 = System.nanoTime(); qui = aiguiller(k, t); mesure("choix", nomIA(c), t0, 0, qui); }
         if (coupe()) throw new Coupe();
 
         if (qui.equals("tache")) {
@@ -575,7 +585,10 @@ public class HubActivity extends Activity {
         final boolean code = r.optString("id").equals("coder");
         restePhrases = 1;                                    // retenu jusqu'à la fin du texte
         String nom = r.optString("nom");
+        final long debut = System.nanoTime();
+        final double[] premier = {0};
         Moteur.Reponse x = m.discuter(l, max, chaleur, null, tout -> {
+            if (premier[0] == 0) premier[0] = (System.nanoTime() - debut) / 1e9;
             if (coupe()) return;
             long t = System.nanoTime();
             if (t - der[0] > 60e6) { der[0] = t; envoyer(j("e", "mot", "t", tout, "qui", nom)); }
@@ -586,6 +599,7 @@ public class HubActivity extends Activity {
         if (coupe()) throw new Coupe();
         if (x.texte.isEmpty()) throw new IOException(r.optString("nom") + " n'a rien répondu.");
         synchronized (fil) { fil.add(j("role", "user", "content", question)); fil.add(j("role", "assistant", "content", x.texte.length() > 1500 ? x.texte.substring(0, 1500) : x.texte)); while (fil.size() > 12) fil.remove(0); }
+        mesure("réponse", nomIA(r), debut, x.motsSec, String.format(Locale.FRANCE, "1er mot %.1f s", premier[0]));
         envoyer(j("e", "fin", "t", x.texte, "qui", nom, "sec", x.totalSec, "vit", x.motsSec));
         if (code) lire("C'est prêt, le code est à l'écran."); else if (lu[0] < x.texte.length()) lire(x.texte.substring(lu[0]));
         phraseFinie();
@@ -731,8 +745,10 @@ public class HubActivity extends Activity {
                 auTravail(() -> {
                     try {
                         JSONObject m = role("ecouter").getJSONObject("modele");
+                        long t0 = System.nanoTime(); double dit = Math.max(0, w.length() - 44) / 32000.0;
                         String t = Ecoute.transcrire(getApplicationInfo().nativeLibraryDir, new File(dossier, local(m.getString("repo"), m.getString("fichier"))), w, getCacheDir());
                         w.delete();
+                        mesure("écoute", nomIA(role("ecouter")), t0, 0, String.format(Locale.FRANCE, "%.0f s de voix", dit));
                         if (coupe()) return;
                         if (t.isEmpty()) { envoyer(j("e", "muet")); envoyer(j("e", "pause")); return; }
                         envoyer(j("e", "entendu", "t", t, "continu", auto));   // l'écran ajoute le contexte et renvoie « ecrire »
@@ -814,7 +830,9 @@ public class HubActivity extends Activity {
                 envoyer(j("e", "tri", "reste", a.length()));
                 Object q = new JSONArray().put(j("type", "image_url", "image_url", j("url", "data:image/jpeg;base64," + Idees.jpeg64(Idees.image(new File(idees.dossier, id + ".jpg"), 768)))))
                     .put(j("type", "text", "text", "Décris et range cette image."));
-                JSONObject x = remplir(charger(r), consignes.getString("image").replace("{cats}", idees.categories()), q, schema("nom", TXT, "categorie", TXT, "description", TXT), 260);
+                Moteur k = charger(r); long t0 = System.nanoTime();
+                JSONObject x = remplir(k, consignes.getString("image").replace("{cats}", idees.categories()), q, schema("nom", TXT, "categorie", TXT, "description", TXT), 260);
+                mesure("image", nomIA(r), t0, 0, "");
                 JSONObject avant = null; JSONArray t = idees.liste();
                 for (int i = 0; i < t.length(); i++) if (t.getJSONObject(i).getLong("id") == id) avant = t.getJSONObject(i);
                 if (avant != null) {

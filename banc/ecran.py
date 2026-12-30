@@ -14,7 +14,7 @@ window.Pont={dire(s){const o=JSON.parse(s);if(o.a!=='vibre')L.push(o);const et=(
  if(o.a==='ecoute')E({e:'ecoute'});if(o.a==='finEcoute'){E({e:'pense'});E({e:'entendu',t:'bonjour toi',continu:false})}
  if(o.a==='ecrire'){E({e:'toi',t:o.t});E({e:'pense'});if(/fond/.test(o.t)){E({e:'module',nom:'Fond plus sombre',demande:o.t,reglages:{sombre:90},css:'#note{color:red!important}',js:"Appli.bouton('Salut',()=>Appli.dire('Coucou'))"});E({e:'pause'})}
   else if(/casse/.test(o.t)){E({e:'module',nom:'Cassé',demande:o.t,reglages:{},css:'',js:'x('});E({e:'pause'})}
-  else{setTimeout(()=>E({e:'mot',t:'Voici une réponse',qui:'Cerveau'}),60);setTimeout(()=>E({e:'fin',t:'Voici une réponse.\\n```cpp\\nint a=1;\\n```\\nEt voilà.',qui:'Cerveau',sec:2.1,vit:30}),160);setTimeout(()=>E({e:'pause'}),1300)}}
+  else{setTimeout(()=>E({e:'mot',t:'Voici une réponse',qui:'Cerveau'}),60);setTimeout(()=>{E({e:'mesure',quoi:'choix',qui:'Bonsai 2B',sec:.9,vit:0,note:'cerveau',temp:33,libre:5.2});E({e:'mesure',quoi:'réponse',qui:'Bonsai 2B',sec:2.1,vit:38.4,note:'1er mot 0,4 s',temp:35,libre:5})},150);setTimeout(()=>E({e:'fin',t:'Voici une réponse.\\n```cpp\\nint a=1;\\n```\\nEt voilà.',qui:'Cerveau',sec:2.1,vit:30}),160);setTimeout(()=>E({e:'pause'}),1300)}}
  if(o.a==='supprimerIdee')E({e:'enlevee',id:o.id});
 }};"""%open(A+'roles.json').read()
 async def main():
@@ -60,7 +60,7 @@ async def main():
     await J("__pont({e:'module',nom:'Cassé',demande:'casse',reglages:{},css:'',js:'x('})");await pg.wait_for_timeout(200);ok('code cassé refusé',await pg.locator('#pan:visible').count()==0)
     await pg.wait_for_timeout(500);await pg.goto('https://appli.local/index.html');await pg.wait_for_timeout(800);ok('changement gardé après relance',await pg.locator('#plusb button').count()==1)
     await pg.goto('https://appli.local/index.html?secours');await pg.wait_for_timeout(800);ok('mode secours le coupe',await pg.locator('#plusb button').count()==0)
-    await pg.tap('[data-p=reglages]');await shot(400);await pg.locator('text=Changements faits').scroll_into_view_if_needed();await shot(300);await pg.tap('#px')
+    await pg.tap('[data-p=reglages]');await shot(400);await J("__pont({e:'erreur',t:'Essai raté'})");await pg.tap('.lg:has-text("Performances")');await shot(400);ok('mesures affichées',await pg.locator('#corps em',has_text='2,1 s').count()==1 and 'Erreurs : 1' in await pg.inner_text('#corps'));await pg.tap('text=Envoyer à Claude');ok('mesures à envoyer','38,4 tokens/s' in (await dern('partager'))['t']);await pg.tap('#px');await pg.wait_for_timeout(200);await pg.locator('text=Changements faits').scroll_into_view_if_needed();await shot(300);await pg.tap('#px')
     for i in range(7):await J("__pont({e:'idee',i:{id:%d,nom:'%s',cat:'%s',desc:'Une belle forme ronde.',lien:'https://exemple.fr',image:%s}})"%(i+1,['Lampe','Enceinte','Vase','Ampli','Table','Radio','Note courte'][i],['Lampes','Audio','Vases','Audio','Meubles','Audio','Notes'][i],'false' if i>5 else 'true'));await pg.wait_for_timeout(120)
     await J("__pont({e:'ajoutees',n:7})");await shot(1500);ok('7 idées à lui, exemples partis',await J("__t().N.length")==7)
     await J("__pont({e:'rangee',i:{id:1,nom:'Lampe pliée',cat:'Lampes',desc:'Papier plié',image:true},reste:0})");await pg.wait_for_timeout(500)
