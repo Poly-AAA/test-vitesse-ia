@@ -43,7 +43,7 @@ final class Ecoute {
             r.startRecording();
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             short[] b = new short[800];                 // 50 ms
-            double bruit = 0.01; int parole = 0, silence = 0, total = 0;
+            double bruit = 0.002, fort = 0; int parole = 0, silence = 0, total = 0, muets = 0;
             while (fil == moi && total < 20 * 180) {    // 3 minutes au plus
                 int k = r.read(b, 0, b.length);
                 if (k <= 0) throw new IOException("Micro coupé.");
@@ -51,7 +51,13 @@ final class Ecoute {
                 ByteBuffer bb = ByteBuffer.allocate(k * 2).order(ByteOrder.LITTLE_ENDIAN);
                 for (int i = 0; i < k; i++) { double v = b[i] / 32768.0; q += v * v; bb.putShort(b[i]); }
                 q = Math.sqrt(q / k);
-                boolean voix = q > Math.max(0.012, bruit * 2.6);
+                boolean voix = q > Math.max(0.004, bruit * 3);
+                fort = Math.max(fort, q);
+                muets = q < 1e-6 ? muets + 1 : 0;
+                if (muets == 20) {                      // une seconde de zéros parfaits : Android nous coupe le son
+                    android.media.AudioRecordingConfiguration c = r.getActiveRecordingConfiguration();
+                    throw new IOException(c == null || c.isClientSilenced() ? "Une autre appli tient le micro (un appel ?). Raccroche et réessaie." : "Le micro n'envoie aucun son.");
+                }
                 if (!voix) bruit = bruit * 0.95 + q * 0.05;
                 if (voix) { parole++; silence = 0; } else silence++;
                 total++;
@@ -59,15 +65,25 @@ final class Ecoute {
                 if (auto && parole < 3 && o.size() > HZ) { byte[] a = o.toByteArray(); o.reset(); o.write(a, a.length - HZ, HZ); }
                 o.write(bb.array());
                 if (auto && parole < 3) { total = 0; if (silence > 10) parole = 0; }
-                s.niveau(Math.min(1, q * 9));
+                s.niveau(Math.min(1, q * 22));
                 if (auto && parole >= 3 && silence > 24) { fil = null; garder = true; }
             }
             if (fil == moi) fil = null;
             if (!garder) return;
-            ecrire(wav, o.toByteArray());
-            s.fini(wav, parole >= 3);
+            // Appui manuel : on transcrit dès qu'il y a du son. Voix faible : on la remonte.
+            ecrire(wav, monter(o.toByteArray()));
+            s.fini(wav, auto ? parole >= 3 : fort > 0.0012);
         } catch (Exception e) { if (fil == moi) fil = null; s.erreur(e.getMessage()); }
         finally { if (r != null) { try { r.stop(); } catch (IllegalStateException deja) { /* pas démarré */ } r.release(); } }
+    }
+
+    private static byte[] monter(byte[] d) {
+        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
+        int haut = 1;
+        for (int i = 0; i + 1 < d.length; i += 2) haut = Math.max(haut, Math.abs((int) b.getShort(i)));
+        double k = Math.min(20, 23000.0 / haut);
+        if (k > 1.2) for (int i = 0; i + 1 < d.length; i += 2) b.putShort(i, (short) Math.max(-32768, Math.min(32767, b.getShort(i) * k)));
+        return d;
     }
 
     private static void ecrire(File f, byte[] d) throws IOException {
